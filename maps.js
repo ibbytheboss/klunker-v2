@@ -1,4 +1,4 @@
-// Klunker.io world data: nine fresh, asymmetrical maps (6 shipped + 3 expansion II).
+// Klunker.io world data: twelve fresh, asymmetrical maps (9 shipped + 3 expansion III).
 // Contract: map = { id, name, spawns:[{x,y,z,yaw}], waypoints:[{x,y,z,links:[indices]}],
 //                   boxes:[{x,y,z,w,h,d,color,emissive?}] }
 // Boxes are MIN-CORNER anchored (x,y,z = minimum corner), Y up, sizes w(x) h(y) d(z).
@@ -1181,7 +1181,331 @@ function buildRedmesa() {
   };
 }
 
-export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa()];
+// ---------------------------------------------------------------------------
+// QUARRY: terraced extraction pit. A continuous haul floor carries two
+// warehouses (tops 6), a NW weighbridge block (top 4.5) and a NE crusher
+// (top 3), each climbed by a flight parallel to its face; a raised causeway
+// (top 2) on twin flights bridges the dark pit slab on the centre line.
+// Bounds: x,z in [-38,38]x[-32,32].
+// ---------------------------------------------------------------------------
+function buildQuarry() {
+  const boxes = [];
+  const GROUND = 0x6e6252, WALL = 0x3a332a, PIT = 0x2e2a24, CREST = 0x8a7a62;
+  const WH1 = 0x7d7060, WH2 = 0x857763, WHNW = 0x746758, CRUSH = 0x6a5f4f;
+  const STAIR = 0x97855f, PROP = 0x5f5546, PROP2 = 0x6f6452, METAL = 0x7c7668;
+  const POLE = 0x3c3830, LAMP = 0xffe9a8, SIGN = 0xffb84d;
+
+  bx(boxes, -38, -1, -32, 76, 1, 64, GROUND);
+  perimeter(boxes, -38, 38, -32, 32, 5, WALL);
+  bx(boxes, -24, -0.5, -20, 44, 0.54, 8, PIT);
+  bx(boxes, -10, 0, -19, 20, 2, 6, CREST);
+  bx(boxes, -30, 0, 16, 12, 6, 12, WH1);
+  bx(boxes, 20, 0, 16, 12, 6, 12, WH2);
+  bx(boxes, -28, 0, -28, 11, 4.5, 11, WHNW);
+  bx(boxes, 24, 0, -26, 10, 3, 10, CRUSH);
+  stairs(boxes, { axis: 'x', dir: 1, from: -10, fixed: -13.75, width: 2, count: 4, rise: 0.5, run: 0.75, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: -1, from: 10, fixed: -13.75, width: 2, count: 4, rise: 0.5, run: 0.75, color: STAIR });
+  stairs(boxes, { axis: 'z', dir: -1, from: 28, fixed: -31.6, width: 2, count: 12, rise: 0.5, run: 0.75, color: STAIR });
+  stairs(boxes, { axis: 'z', dir: 1, from: 16, fixed: 31.6, width: 2, count: 12, rise: 0.5, run: 0.75, color: STAIR });
+  stairs(boxes, { axis: 'z', dir: 1, from: -28, fixed: -17.6, width: 2, count: 9, rise: 0.5, run: 0.75, color: STAIR });
+  stairs(boxes, { axis: 'z', dir: -1, from: -16, fixed: 22.4, width: 2, count: 6, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, -8, 0, 22, 2, 2, 2, PROP);
+  bx(boxes, -5, 0, 24, 2, 1.5, 2, PROP2);
+  bx(boxes, 6, 0, 23, 2, 2, 2, PROP);
+  bx(boxes, -14, 0, 20, 5, 1.2, 3, METAL);
+  bx(boxes, -13, 1.2, 20.5, 2, 1.8, 2, PROP2);
+  bx(boxes, -9, 1.8, 21, 3.2, 0.6, 0.8, METAL);
+  bx(boxes, -6, 0, 21.2, 1.2, 1.4, 1.4, PROP);
+  bx(boxes, -20, 0, -6, 3, 1, 3, PROP2);
+  bx(boxes, -19, 0, -8, 2, 2, 2, PROP);
+  bx(boxes, -30, 0, -2, 2, 1.5, 2, PROP);
+  bx(boxes, -16, 0, -10.5, 4, 1, 0.5, PROP2);
+  bx(boxes, -2, 0, -10.5, 4, 1, 0.5, PROP2);
+  bx(boxes, 10, 0, -10.5, 4, 1, 0.5, PROP2);
+  bx(boxes, -34.5, 0, -20, 0.25, 3, 0.25, POLE);
+  bx(boxes, -34.65, 3, -20.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 34.5, 0, -20, 0.25, 3, 0.25, POLE);
+  bx(boxes, 34.35, 3, -20.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 34.5, 0, 20, 0.25, 3, 0.25, POLE);
+  bx(boxes, 34.35, 3, 19.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -34.5, 0, 20, 0.25, 3, 0.25, POLE);
+  bx(boxes, -34.65, 3, 19.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -24, 2, 15.8, 3, 1, 0.15, WH1, SIGN);
+  bx(boxes, 24, 2, 15.8, 3, 1, 0.15, WH2, SIGN);
+  bx(boxes, -24, 1.5, -16.8, 3, 1, 0.15, WHNW, SIGN);
+  bx(boxes, -27, 6, 23, 2, 1.5, 2, PROP);
+  bx(boxes, 28, 6, 24, 2, 1.5, 2, PROP);
+  bx(boxes, 29, 3, -20, 1.2, 1.4, 1.2, PROP);
+  bx(boxes, -27, 4.5, -27, 1.8, 1.4, 1.8, PROP);
+
+  const nodes = [
+    [-33, 0, -29.5],  // NW
+    [-16.6, 0, -29],  // NW app
+    [35, 0, -29.5],  // NE
+    [35, 0, 10],  // E
+    [35, 0, 29.5],  // SE
+    [0, 0, 29.5],  // S
+    [-33, 0, 29.5],  // SW
+    [-33, 0, 10],  // W
+    [-30.6, 0, 29],  // SW warehouse app
+    [-9.625, 0, -10.2],  // crest W app
+    [9, 0, -10.2],  // crest E app
+    [-9.625, 0, 8],  // mid
+    [32.6, 0, 15],  // SE warehouse app
+    [23.4, 0, -14.5],  // crusher app
+    [-9.625, 0.5, -12.75],  // crest W tread 0
+    [-8.125, 1.5, -12.75],  // crest W tread 2
+    [-7.375, 2, -12.75],  // crest W tread 3
+    [-7.375, 2, -15],  // crest west
+    [7.375, 2, -15],  // crest east
+    [7.375, 2, -12.75],  // crest E tread 3
+    [8.125, 1.5, -12.75],  // crest E tread 1
+    [9.625, 0.5, -12.75],  // crest E tread 0
+    [-30.6, 1.5, 26.125],  // SWH tread 2
+    [-30.6, 4.5, 21.625],  // SWH tread 8
+    [-30.6, 6, 19.375],  // SWH tread 11
+    [-21, 6, 22],  // SW roof
+    [32.6, 1.5, 17.875],  // SEH tread 2
+    [32.6, 4.5, 22.375],  // SEH tread 8
+    [32.6, 6, 24.625],  // SEH tread 11
+    [23, 6, 22],  // SE roof
+    [-16.6, 1.5, -26.125],  // NWH tread 2
+    [-16.6, 4.5, -21.625],  // NWH tread 8
+    [-24, 4.5, -24],  // NW roof
+    [23.4, 1, -17.125],  // crush tread 1
+    [23.4, 2, -18.625],  // crush tread 3
+    [23.4, 3, -20.125],  // crush tread 5
+    [31, 3, -22],  // crusher roof
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 0],
+    [6, 8], [8, 5], [7, 11], [9, 11], [11, 10], [11, 5], [10, 3],
+    [3, 12], [3, 13],
+    [9, 14], [14, 15], [15, 16], [16, 17], [17, 18], [18, 19], [19, 20], [20, 21], [21, 10],
+    [8, 22], [22, 23], [23, 24], [24, 25],
+    [12, 26], [26, 27], [27, 28], [28, 29],
+    [1, 30], [30, 31], [31, 32],
+    [13, 33], [33, 34], [34, 35], [35, 36],
+  ];
+
+  return {
+    id: 'quarry', name: 'QUARRY',
+    spawns: spawns([[-33, 0, -29.5], [35, 0, -29.5], [35, 0, 29.5], [-33, 0, 29.5], [-33, 0, 10], [0, 0, 29.5], [35, 0, 10], [9, 0, -10.2]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// SOLAR: photovoltaic farm. Four tilted panel fields (west/east long rows,
+// north/south short rows) around a centre avenue; a central inverter house
+// (top 4) and a NE control tower (top 7) climb by face-parallel flights.
+// Bounds: x,z in [-36,36]x[-30,30].
+// ---------------------------------------------------------------------------
+function buildSolar() {
+  const boxes = [];
+  const GROUND = 0x5c6650, WALL = 0x2f3a30, PANEL = 0x1d4e89, FRAME = 0x3d454c;
+  const BLDG = 0x8a8f7a, TOWER = 0x9aa08c, STAIR = 0x6d7466, PROP = 0x4c5548;
+  const POLE = 0x2e352e, LAMP = 0xd8ffa8, SIGN = 0xa3e635, BEACON = 0xff5a4d;
+
+  bx(boxes, -36, -1, -30, 72, 1, 60, GROUND);
+  perimeter(boxes, -36, 36, -30, 30, 5, WALL);
+  for (const z of [-22, -14, -6, 2, 10, 18]) {
+    bx(boxes, -29, 1.2, z, 4.5, 0.25, 3.2, PANEL);
+    bx(boxes, -28.6, 0, z + 0.5, 0.3, 1.2, 0.3, FRAME);
+    bx(boxes, -25.2, 0, z + 0.5, 0.3, 1.2, 0.3, FRAME);
+  }
+  for (const z of [-6, 2, 10, 18]) {
+    bx(boxes, 21, 1.2, z, 4.5, 0.25, 3.2, PANEL);
+    bx(boxes, 21.6, 0, z + 0.5, 0.3, 1.2, 0.3, FRAME);
+    bx(boxes, 24.8, 0, z + 0.5, 0.3, 1.2, 0.3, FRAME);
+  }
+  for (const x of [-12, -5, 2, 9]) {
+    bx(boxes, x, 1.2, -25, 3.4, 0.25, 2.6, PANEL);
+    bx(boxes, x + 0.5, 0, -24.6, 0.3, 1.2, 0.3, FRAME);
+    bx(boxes, x + 2.6, 0, -24.6, 0.3, 1.2, 0.3, FRAME);
+  }
+  for (const x of [-12, -5, 2, 9]) {
+    bx(boxes, x, 1.2, 21, 3.4, 0.25, 2.6, PANEL);
+    bx(boxes, x + 0.5, 0, 21.5, 0.3, 1.2, 0.3, FRAME);
+    bx(boxes, x + 2.6, 0, 21.5, 0.3, 1.2, 0.3, FRAME);
+  }
+  bx(boxes, -14, 0, -6, 8, 4, 8, BLDG);
+  stairs(boxes, { axis: 'z', dir: 1, from: -6, fixed: -6.4, width: 2, count: 8, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, 22, 0, -25, 8, 7, 11, TOWER);
+  stairs(boxes, { axis: 'z', dir: 1, from: -25, fixed: 29.6, width: 2, count: 14, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, 26, 7, -21, 1.5, 1.2, 1.5, FRAME);
+  bx(boxes, 26.15, 8.2, -20.85, 1.2, 0.25, 1.2, FRAME, BEACON);
+  bx(boxes, 26, 0, 18, 4, 2.5, 3, PROP);
+  bx(boxes, 27, 0, 22, 3, 2, 2.4, FRAME);
+  bx(boxes, -28, 0, 22, 6, 3, 3, PROP);
+  bx(boxes, -16, 0, 8, 1.5, 1.5, 1.5, FRAME);
+  bx(boxes, -14.15, 2, -4, 0.15, 1.2, 3, BLDG, SIGN);
+  bx(boxes, -34, 0, -28, 0.25, 3, 0.25, POLE);
+  bx(boxes, -34.15, 3, -28.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 34, 0, -28, 0.25, 3, 0.25, POLE);
+  bx(boxes, 33.85, 3, -28.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 34, 0, 28, 0.25, 3, 0.25, POLE);
+  bx(boxes, 33.85, 3, 27.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -34, 0, 28, 0.25, 3, 0.25, POLE);
+  bx(boxes, -34.15, 3, 27.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-33, 0, -27],  // NW
+    [0, 0, -27.5],  // N mid
+    [33, 0, -27],  // NE
+    [33, 0, 0],  // E
+    [33, 0, 27.5],  // SE
+    [0, 0, 27.5],  // S mid
+    [-33, 0, 27.5],  // SW
+    [-33, 0, 0],  // W
+    [-18, 0, -8],  // west route
+    [-4.2, 0, -7],  // inverter app
+    [0, 0, 0],  // centre
+    [0.2, 0, -23.7],  // north gap
+    [0.2, 0, 25.5],  // south gap
+    [30.6, 0, -25.5],  // tower app
+    [-5.4, 1, -4.875],  // inverter tread 1
+    [-5.4, 2, -3.375],  // inverter tread 3
+    [-5.4, 3, -1.875],  // inverter tread 5
+    [-5.4, 4, -0.375],  // inverter tread 7
+    [-8, 4, -0.375],  // inverter roof
+    [-12, 4, -3],  // inverter roof 2
+    [30.6, 1.5, -23.125],  // tower tread 2
+    [30.6, 3, -20.875],  // tower tread 5
+    [30.6, 4.5, -18.625],  // tower tread 8
+    [30.6, 6, -16.375],  // tower tread 11
+    [30.6, 7, -14.875],  // tower tread 13
+    [27, 7, -14.875],  // tower roof
+    [25, 7, -20],  // tower roof 2
+    [-33, 0, -10],  // west detour
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 0],
+    [7, 27], [27, 8], [8, 9], [9, 10], [10, 11], [11, 1], [10, 12], [12, 5], [12, 6], [10, 3],
+    [1, 13], [13, 2], [13, 20],
+    [9, 14], [14, 15], [15, 16], [16, 17], [17, 18], [18, 19],
+    [20, 21], [21, 22], [22, 23], [23, 24], [24, 25], [25, 26],
+  ];
+
+  return {
+    id: 'solar', name: 'SOLAR',
+    spawns: spawns([[-33, 0, -27], [33, 0, -27], [33, 0, 27.5], [-33, 0, 27.5], [-33, 0, 0], [33, 0, 0], [0, 0, -27.5], [0, 0, 0]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// GRAIN: harvest farm. Three galvanized silos (tops 10 / 7.5 / 5, stepped
+// caps offset clear of the climbing faces; silo A by a two-flight caged
+// stair with a mid landing) and a SE barn (top 4.5) over one tan floor.
+// Bounds: x,z in [-34,34]x[-30,30].
+// ---------------------------------------------------------------------------
+function buildGrain() {
+  const boxes = [];
+  const GROUND = 0x8a7f63, WALL = 0x4a4234, SILO = 0x9aa3a8;
+  const CAP = 0x7e8894, CAP2 = 0x8b95a0, BARN = 0x8a4a3a, RIDGE = 0x6e3a2e;
+  const STAIR = 0x7d7668, PROP = 0x6b5f46, HAY = 0xc2a75a, METAL = 0x5f6a72;
+  const DARK = 0x3c4249, SIGN = 0xffcf5a, POLE = 0x3a3f45, LAMP = 0xffe9a8;
+
+  bx(boxes, -34, -1, -30, 68, 1, 60, GROUND);
+  perimeter(boxes, -34, 34, -30, 30, 5, WALL);
+  bx(boxes, -22, 0, -18, 7, 10, 7, SILO);
+  bx(boxes, -22.5, 10, -18.5, 5, 0.8, 5, CAP);
+  bx(boxes, -21.5, 10.8, -17.5, 3.5, 0.8, 3.5, CAP2);
+  stairs(boxes, { axis: 'z', dir: 1, from: -18, fixed: -23.4, width: 2, count: 9, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, -23.4, 4, -11.25, 2, 0.5, 3, STAIR);
+  stairs(boxes, { axis: 'x', dir: 1, from: -22.8, fixed: -11.9, width: 2, count: 12, rise: 0.5, run: 0.6, base: 4, color: STAIR });
+  bx(boxes, 18, 0, -20, 6, 7.5, 6, SILO);
+  bx(boxes, 20, 7.5, -20.5, 4.5, 0.7, 7, CAP);
+  bx(boxes, 21, 8.2, -19, 3, 0.7, 4, CAP2);
+  stairs(boxes, { axis: 'z', dir: -1, from: -14, fixed: 16.4, width: 2, count: 15, rise: 0.5, run: 0.4, color: STAIR });
+  bx(boxes, -26, 0, 14, 6, 5, 6, SILO);
+  bx(boxes, -26.5, 5, 13.5, 3, 0.7, 3, CAP);
+  bx(boxes, -25.5, 5.7, 14.5, 1.8, 0.6, 1.8, CAP2);
+  stairs(boxes, { axis: 'z', dir: 1, from: 14, fixed: -20.4, width: 2, count: 10, rise: 0.5, run: 0.6, color: STAIR });
+  bx(boxes, -2, 0, 16, 14, 4.5, 9, BARN);
+  bx(boxes, 2, 4.5, 21, 6, 0.8, 2, RIDGE);
+  stairs(boxes, { axis: 'z', dir: -1, from: 25, fixed: -3.4, width: 2, count: 9, rise: 0.5, run: 0.75, color: STAIR });
+  for (const [x, z] of [[-8, -22], [6, -18], [14, 8], [-14, 22]]) {
+    bx(boxes, x, 0, z, 1.6, 1.2, 1.6, HAY);
+  }
+  bx(boxes, -6, 0, 12, 3.5, 1.6, 2, METAL);
+  bx(boxes, -5.5, 1.6, 12.4, 1.8, 1.6, 1.6, PROP);
+  bx(boxes, -6.2, 0, 11.6, 0.8, 0.8, 0.4, DARK);
+  bx(boxes, 1, 2, 25.1, 4, 1.2, 0.15, BARN, SIGN);
+  bx(boxes, -14.8, 6, -16, 0.15, 2, 3, SILO, SIGN);
+  bx(boxes, -32, 0, -28, 0.25, 3, 0.25, POLE);
+  bx(boxes, -32.15, 3, -28.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 32, 0, -28, 0.25, 3, 0.25, POLE);
+  bx(boxes, 31.85, 3, -28.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 32, 0, 28, 0.25, 3, 0.25, POLE);
+  bx(boxes, 31.85, 3, 27.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -32, 0, 28, 0.25, 3, 0.25, POLE);
+  bx(boxes, -32.15, 3, 27.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-31, 0, -26],  // NW
+    [0, 0, -26],  // N
+    [31, 0, -26],  // NE
+    [31, 0, 0],  // E
+    [31, 0, 26],  // SE
+    [0, 0, 26.5],  // S
+    [-31, 0, 26],  // SW
+    [-31, 0, 2],  // W
+    [0, 0, 2],  // centre
+    [-22.4, 0, -19],  // silo A app
+    [17.4, 0, -13],  // silo B app
+    [-19.4, 0, 13],  // silo C app
+    [-2.4, 0, 26],  // barn app
+    [-22.4, 1.5, -16.125],  // A flight1 tread 2
+    [-22.4, 2.5, -14.625],  // A flight1 tread 4
+    [-22.4, 3.5, -13.125],  // A flight1 tread 6
+    [-22.4, 4.5, -11.625],  // A flight1 tread 8
+    [-22.4, 4.5, -9.75],  // A landing
+    [-21.3, 5.5, -10.9],  // A flight2 tread 2
+    [-19.5, 7, -10.9],  // A flight2 tread 5
+    [-17.7, 8.5, -10.9],  // A flight2 tread 8
+    [-15.9, 10, -10.9],  // A flight2 tread 11
+    [-17, 10, -13],  // A roof
+    [17.4, 1.5, -15],  // B tread 2
+    [17.4, 3, -16.2],  // B tread 5
+    [17.4, 4.5, -17.4],  // B tread 8
+    [17.4, 6, -18.6],  // B tread 11
+    [17.4, 7.5, -19.8],  // B tread 14
+    [19, 7.5, -19.8],  // B roof
+    [19.2, 7.5, -16.5],  // B roof 2
+    [-19.4, 1.5, 15.5],  // C tread 2
+    [-19.4, 3, 17.3],  // C tread 5
+    [-19.4, 4.5, 19.1],  // C tread 8
+    [-19.4, 5, 19.7],  // C tread 9
+    [-21.5, 5, 19.7],  // C roof
+    [-2.4, 1.5, 23.125],  // barn tread 2
+    [-2.4, 3, 20.875],  // barn tread 5
+    [-2.4, 4.5, 18.625],  // barn tread 8
+    [-0.5, 4.5, 18.625],  // barn roof
+    [8, 4.5, 20],  // barn roof 2
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 0],
+    [7, 8], [8, 1], [8, 3], [1, 9], [8, 10], [3, 10], [8, 11], [7, 11],
+    [6, 12], [12, 5],
+    [9, 13], [13, 14], [14, 15], [15, 16], [16, 17], [17, 18], [18, 19], [19, 20], [20, 21], [21, 22],
+    [10, 23], [23, 24], [24, 25], [25, 26], [26, 27], [27, 28], [28, 29],
+    [11, 30], [30, 31], [31, 32], [32, 33], [33, 34],
+    [12, 35], [35, 36], [36, 37], [37, 38], [38, 39],
+  ];
+
+  return {
+    id: 'grain', name: 'GRAIN',
+    spawns: spawns([[-31, 0, -26], [31, 0, -26], [31, 0, 26], [-31, 0, 26], [-31, 0, 2], [31, 0, 0], [-19.4, 0, 13], [-2.4, 0, 26]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain()];
 
 
 // ---------------------------------------------------------------------------
