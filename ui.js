@@ -23,6 +23,13 @@ const CSS = `
 .kl-name-row{display:flex;justify-content:center;margin-bottom:16px}
 .kl-name{width:280px;padding:10px 14px;font-size:16px;font-weight:700;text-align:center;color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(34,211,238,.4);border-radius:10px;outline:none}
 .kl-name:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,.25)}
+.kl-auth-row{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:10px}
+.kl-pass{width:170px;padding:9px 12px;font-size:14px;font-weight:600;text-align:center;color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(34,211,238,.4);border-radius:10px;outline:none}
+.kl-pass:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,.25)}
+.kl-auth-btn{padding:9px 16px;font-size:12px;font-weight:800;letter-spacing:.08em;color:#cfeef8;cursor:pointer;background:rgba(255,255,255,.06);border:1px solid rgba(34,211,238,.3);border-radius:99px;transition:all .12s}
+.kl-auth-btn:hover{border-color:#22d3ee;color:#fff}
+.kl-auth-status{font-size:12px;font-weight:700;color:#8fd8ea;min-width:120px;text-align:left}
+.kl-auth-status.kl-auth-err{color:#fda4af}
 .kl-sec{margin:14px 0 8px;font-size:11px;font-weight:800;letter-spacing:.3em;color:#8fd8ea;text-transform:uppercase}
 .kl-cards{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
 .kl-card{width:172px;padding:12px 12px 10px;text-align:left;cursor:pointer;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);border-radius:14px;transition:transform .12s,border-color .12s,box-shadow .12s;outline:none}
@@ -107,7 +114,8 @@ const CSS = `
 let liveCount = 0;
 function defaultConfig(options) {
   const maps = (options && Array.isArray(options.maps) && options.maps.length) ? options.maps : DEFAULT_MAPS;
-  return { playerName: 'Player', classId: 'rifleman', mapId: maps[0].id, mode: 'ffa', settings: { sens: 1.0, fov: 100, volume: 80, quality: 'HIGH' } };
+  let savedToken = null; try { savedToken = (typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.token') : null); } catch (_) {}
+  return { playerName: 'Player', classId: 'rifleman', mapId: maps[0].id, mode: 'ffa', token: savedToken, settings: { sens: 1.0, fov: 100, volume: 80, quality: 'HIGH' } };
 }
 function makeStub(options) {
   const noop = () => {};
@@ -138,6 +146,7 @@ export function createUI(root, onPlay, options = {}) {
   lobby.innerHTML = `<div class="kl-panel kl-glass">
     <h1 class="kl-title">KLUNKER</h1><p class="kl-tag">Neon arena &middot; pick your fighter</p>
     <div class="kl-name-row"><input class="kl-name" maxlength="16" value="Player" aria-label="Player name" /></div>
+    <div class="kl-auth-row"><input class="kl-pass" type="password" maxlength="72" placeholder="Password (optional)" aria-label="Password" autocomplete="current-password" /><button type="button" class="kl-auth-btn" data-auth="login">SIGN IN</button><button type="button" class="kl-auth-btn" data-auth="register">REGISTER</button><span class="kl-auth-status" aria-live="polite"></span></div>
     <div class="kl-sec">Class</div><div class="kl-cards" role="radiogroup" aria-label="Class"></div>
     <div class="kl-sec">Map</div><div class="kl-chips" role="radiogroup" aria-label="Map"></div>
     <div class="kl-sec">Mode</div><div class="kl-seg" role="group" aria-label="Mode">
@@ -200,9 +209,10 @@ export function createUI(root, onPlay, options = {}) {
   }));
 
   function getConfig() {
+    let tok = null; try { tok = (typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.token') : null); } catch (_) {}
     return {
       playerName: ((nameInput && nameInput.value || '').trim() || 'Player').slice(0, 16),
-      classId: selectedClass, mapId: selectedMap, mode,
+      classId: selectedClass, mapId: selectedMap, mode, token: tok,
       settings: { sens: Number(sensEl.value), fov: Number(fovEl.value), volume: Number(volEl.value), quality: qualEl.value },
     };
   }
@@ -214,6 +224,22 @@ export function createUI(root, onPlay, options = {}) {
     q('.kl-weapon').textContent = name || (c ? `${c.name} \u00B7 ${c.weapon.toUpperCase()}` : 'RIFLEMAN');
   }
   q('.kl-play', lobby).addEventListener('click', () => { if (typeof onPlay === 'function') onPlay(getConfig()); showHUD(); });
+  const passInput = q('.kl-pass', lobby), authStatus = q('.kl-auth-status', lobby);
+  function setAuthStatus(text, isErr) { if (authStatus) { authStatus.textContent = text || ''; authStatus.classList.toggle('kl-auth-err', !!isErr); } }
+  lobby.querySelectorAll('[data-auth]').forEach((b) => b.addEventListener('click', async () => {
+    const action = b.dataset.auth;
+    const nm = ((nameInput && nameInput.value || '').trim() || 'Player').slice(0, 24);
+    const pw = passInput ? passInput.value : '';
+    if (!pw) { setAuthStatus('Enter a password first', true); return; }
+    if (typeof options.onAuth !== 'function') { setAuthStatus('Accounts unavailable', true); return; }
+    setAuthStatus('Working…', false);
+    try {
+      const r = await options.onAuth(action, nm, pw);
+      if (r && r.token) { setAuthStatus('Signed in as ' + nm, false); if (passInput) passInput.value = ''; }
+      else setAuthStatus((r && (r.error || r.message)) || 'Sign-in failed', true);
+    } catch (e) { setAuthStatus('Sign-in failed', true); }
+  }));
+  try { const t0 = (typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.token') : null); const n0 = (typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.name') : null); if (t0 && n0) setAuthStatus('Signed in as ' + n0, false); } catch (_) {}
 
   const vignette = q('.kl-vignette'), hpFill = q('.kl-hp-fill'), hpNum = q('.kl-hp-num'), hpBox = q('.kl-bottom-left');
   const ammoEl = q('.kl-ammo'), reloadEl = q('.kl-reload'), crosshair = q('.kl-crosshair'), hitmarker = q('.kl-hitmarker');
