@@ -226,7 +226,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.14.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.15.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
