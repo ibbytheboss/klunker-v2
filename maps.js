@@ -1,4 +1,4 @@
-// Klunker.io world data: eighteen fresh, asymmetrical maps (15 shipped + 3 expansion V).
+// Klunker.io world data: twenty-one fresh, asymmetrical maps (18 shipped + 3 expansion VI).
 // Contract: map = { id, name, spawns:[{x,y,z,yaw}], waypoints:[{x,y,z,links:[indices]}],
 //                   boxes:[{x,y,z,w,h,d,color,emissive?}] }
 // Boxes are MIN-CORNER anchored (x,y,z = minimum corner), Y up, sizes w(x) h(y) d(z).
@@ -2233,7 +2233,400 @@ function buildPinecrest() {
   };
 }
 
-export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain(), buildBastion(), buildTidemark(), buildHighfield(), buildAshenvale(), buildCrossdock(), buildPinecrest()];
+// ---------------------------------------------------------------------------
+// EMBERYARD: smelter yard. A NW furnace block (top 6) with a long south stair and roof stack, twin raised crucible platforms (top 2) west/east of centre with square-on stairs, a walled N-S slag channel and an E-W slag channel in the south, deco furnace stacks SE/SW/NE and ingot cover throughout. Bounds: x in [-35,35], z in [-30,30].
+// ---------------------------------------------------------------------------
+function buildEmberyard() {
+  const boxes = [];
+  const GROUND = 0x4b3a2e, WALL = 0x2e2620, FURN = 0x714b32,
+    FURN2 = 0x7d5638, STACK = 0x59443a, STAIR = 0x8b704e,
+    PLAT = 0x5d4a3a, PLAT2 = 0x6b5544, SLAG = 0x3a2c26,
+    INGOT = 0x9c7a52, INGOT2 = 0xa88a5f, POLE = 0x33291f,
+    EMBER = 0xff9040, LAMP = 0xffcf7a;
+
+  bx(boxes, -35, -1, -30, 70, 1, 60, GROUND);
+  perimeter(boxes, -35, 35, -30, 30, 5, WALL);
+  bx(boxes, -30, 0, -26, 12, 6, 12, FURN);
+  bx(boxes, -28, 6, -24, 3, 2.5, 3, STACK);
+  bx(boxes, -28.5, 8.5, -24.5, 4, 0.4, 4, STACK);
+  bx(boxes, -21, 6, -16, 2.5, 1, 2.5, FURN2);
+  stairs(boxes, { axis: 'z', dir: -1, from: -12.6, fixed: -17.8, width: 2, count: 12, rise: 0.5, run: 0.7, color: STAIR });
+  bx(boxes, -18, 5.6, -22.2, 2.2, 0.4, 2.0, FURN);
+  bx(boxes, -29, 1, -13.85, 8, 0.8, 0.15, FURN, EMBER);
+  bx(boxes, -16, 0, -4, 8, 2, 6, PLAT);
+  stairs(boxes, { axis: 'x', dir: 1, from: -20, fixed: -2, width: 2, count: 4, rise: 0.5, run: 1.0, color: STAIR });
+  bx(boxes, -14, 2, -3, 2, 1.2, 2, INGOT);
+  bx(boxes, 10, 0, -2, 8, 2, 6, PLAT2);
+  stairs(boxes, { axis: 'x', dir: -1, from: 22, fixed: 0, width: 2, count: 4, rise: 0.5, run: 1.0, color: STAIR });
+  bx(boxes, 14, 2, 2.5, 2, 1.2, 2, INGOT2);
+  bx(boxes, -6, 0, -24, 4, 0.12, 20, SLAG);
+  bx(boxes, -2, 0, -24, 1, 1.8, 14, STACK);
+  bx(boxes, -7, 0, -24, 1, 1.8, 14, STACK);
+  bx(boxes, -12, 0, 16, 16, 0.12, 3, SLAG);
+  bx(boxes, -12, 0, 15, 10, 1.8, 1, STACK);
+  bx(boxes, 0, 0, 19, 8, 1.8, 1, STACK);
+  bx(boxes, -28, 0, 18, 4, 7, 4, STACK);
+  bx(boxes, -28.5, 7, 17.5, 5, 0.4, 5, FURN2);
+  bx(boxes, 24, 0, 20, 4, 8, 4, STACK);
+  bx(boxes, 23.5, 8, 19.5, 5, 0.4, 5, FURN2);
+  bx(boxes, 28, 0, -24, 3.5, 6, 3.5, STACK);
+  bx(boxes, 28, 6, -24, 3.5, 0.4, 0.15, STACK, EMBER);
+  bx(boxes, -24, 0, 6, 2.4, 1.8, 2.4, INGOT);
+  bx(boxes, 20, 0, -14, 2.4, 1.8, 2.4, INGOT2);
+  bx(boxes, 6, 0, -16, 2.4, 1.4, 2.4, INGOT);
+  bx(boxes, -20, 0, 22, 2.4, 1.8, 2.4, INGOT2);
+  bx(boxes, 14, 0, 22, 2.4, 1.8, 2.4, INGOT);
+  bx(boxes, 16, 0, 24, 2.4, 1.4, 2.4, INGOT2);
+  bx(boxes, 24, 0, 8, 2.4, 1.8, 2.4, INGOT);
+  bx(boxes, 2, 0, 24, 2.4, 1.4, 2.4, INGOT2);
+  bx(boxes, -8, 0, -26, 2, 1.2, 2, INGOT);
+  bx(boxes, 12, 0, -29.5, 2, 1.2, 2, INGOT2);
+  bx(boxes, -32, 0, 12, 1.8, 1.6, 1.8, INGOT);
+  bx(boxes, 30, 0, -10, 1.8, 1.6, 1.8, INGOT2);
+  bx(boxes, -14, 0, 27.5, 2, 1.4, 2, INGOT);
+  bx(boxes, 8, 0, 12, 2, 1.4, 2, INGOT2);
+  bx(boxes, -23.8, 1.8, 6.2, 2, 1.2, 2, INGOT2);
+  bx(boxes, 24.2, 1.8, 8.2, 2, 1.2, 2, INGOT2);
+  bx(boxes, -33.5, 0, -28.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, -33.65, 3, -28.65, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 33.5, 0, -28.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, 33.35, 3, -28.65, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 33.5, 0, 28.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, 33.35, 3, 28.35, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -33.5, 0, 28.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, -33.65, 3, 28.35, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-32, 0, -27],  // 0
+    [8, 0, -27],  // 1
+    [32, 0, -27],  // 2
+    [32, 0, 0],  // 3
+    [32, 0, 27],  // 4
+    [0, 0, 27],  // 5
+    [-32, 0, 27],  // 6
+    [-32, 0, 0],  // 7
+    [-16.8, 0, -11],  // 8
+    [-16.8, 1.5, -14.33],  // 9
+    [-16.8, 3.0, -16.429999999999996],  // 10
+    [-16.8, 4.5, -18.529999999999998],  // 11
+    [-16.8, 6.0, -20.63],  // 12
+    [-16.9, 6, -20.5],  // 13
+    [-24, 6, -20],  // 14
+    [-21, 0, -1],  // 15
+    [-18.48, 1.0, -1.0],  // 16
+    [-16.48, 2.0, -1.0],  // 17
+    [-12, 2, -1],  // 18
+    [23, 0, 1],  // 19
+    [20.52, 1.0, 1.0],  // 20
+    [18.52, 2.0, 1.0],  // 21
+    [14, 2, 1],  // 22
+    [-4, 0.12, -20],  // 23
+    [-4, 0.12, -8],  // 24
+    [-4, 0, 2],  // 25
+    [4, 0, 8],  // 26
+    [-12, 0, 8],  // 27
+    [20, 0, -22],  // 28
+    [-22, 0, -8],  // 29
+    [-1, 0.12, 17.5],  // 30
+    [-1, 0, 24],  // 31
+    [-10, 0.12, 17.5],  // 32
+    [0, 0, -14],  // 33
+    [-12, 0, -27],  // 34
+    [26, 0, 14],  // 35
+    [20, 0, 8],  // 36
+    [-32, 0, -16],  // 37
+    [-26, 0, -11.5],  // 38
+    [-31.5, 0, -13],  // 39
+  ];
+  const links = [
+    [0, 7], [0, 34], [0, 37], [1, 2],
+    [1, 28], [1, 33], [1, 34], [2, 3],
+    [2, 28], [3, 4], [3, 28], [3, 35],
+    [4, 5], [4, 35], [5, 6], [6, 7],
+    [6, 32], [7, 27], [7, 29], [8, 9],
+    [8, 29], [8, 38], [9, 10], [10, 11],
+    [11, 12], [12, 13], [13, 14], [15, 16],
+    [15, 29], [16, 17], [17, 18], [19, 20],
+    [19, 36], [20, 21], [21, 22], [23, 24],
+    [24, 25], [25, 26], [25, 27], [26, 30],
+    [26, 33], [26, 36], [30, 31], [30, 32],
+    [31, 35], [37, 39], [38, 39],
+  ];
+
+  return {
+    id: 'emberyard', name: 'EMBERYARD',
+    spawns: spawns([[-32, 0, -27], [32, 0, -27], [32, 0, 27], [-32, 0, 27], [-32, 0, 0], [32, 0, 0], [-16.8, 0, -11], [23, 0, 1]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// HARBORLINE: quay and warehouses. A full-width water lane across the north third with twin bridges, a raised quay deck strip, four crane pillars with arms over the water, two warehouses (SW top 4, SE top 4) with square-on stairs, and container stacks lining the south lanes. Bounds: x in [-35,35], z in [-29,29].
+// ---------------------------------------------------------------------------
+function buildHarborline() {
+  const boxes = [];
+  const GROUND = 0x8d99a3, WALL = 0x4e5a66, WATER = 0x1d6f8e,
+    DECK = 0x8a6a4a, WH1 = 0x7a8a99, WH2 = 0x94a3ad,
+    STAIR = 0xb0a06a, C1 = 0x2f7d8c, C2 = 0xa85f3a,
+    C3 = 0x5d8a4a, C4 = 0xb08830, POLE = 0x37424e,
+    FOAM = 0x9fd8e8, LAMP = 0xffdf9e, SIGN = 0xf2e8ce;
+
+  bx(boxes, -35, -1, -29, 70, 1, 58, GROUND);
+  perimeter(boxes, -35, 35, -29, 29, 5, WALL);
+  bx(boxes, -34, 0, -20, 68, 0.12, 5, WATER);
+  bx(boxes, -34, 0.12, -15.1, 68, 0.15, 0.15, WATER, FOAM);
+  bx(boxes, -34, 0.12, -20.15, 68, 0.15, 0.15, WATER, FOAM);
+  bx(boxes, -34, 0, -14, 68, 0.35, 3, DECK);
+  bx(boxes, -28, 0, -21, 3, 0.5, 7, DECK);
+  bx(boxes, 20, 0, -21, 3, 0.5, 7, DECK);
+  bx(boxes, -24, 0, -11, 1.6, 6, 1.6, WH2);
+  bx(boxes, -24.3, 5.6, -19, 2.2, 0.4, 8, WH1);
+  bx(boxes, -24.3, 6, -19.4, 2.2, 0.3, 0.4, WH1, SIGN);
+  bx(boxes, -8, 0, -11, 1.6, 6, 1.6, WH2);
+  bx(boxes, -8.3, 5.6, -19, 2.2, 0.4, 8, WH1);
+  bx(boxes, -8.3, 6, -19.4, 2.2, 0.3, 0.4, WH1, SIGN);
+  bx(boxes, 8, 0, -11, 1.6, 6, 1.6, WH2);
+  bx(boxes, 7.7, 5.6, -19, 2.2, 0.4, 8, WH1);
+  bx(boxes, 7.7, 6, -19.4, 2.2, 0.3, 0.4, WH1, SIGN);
+  bx(boxes, 24, 0, -11, 1.6, 6, 1.6, WH2);
+  bx(boxes, 23.7, 5.6, -19, 2.2, 0.4, 8, WH1);
+  bx(boxes, 23.7, 6, -19.4, 2.2, 0.3, 0.4, WH1, SIGN);
+  bx(boxes, -32, 0, 8, 14, 4, 10, WH1);
+  bx(boxes, -31, 4, 9, 3, 1, 3, WH2);
+  stairs(boxes, { axis: 'z', dir: -1, from: 21.5, fixed: -26, width: 2.4, count: 8, rise: 0.5, run: 0.4375, color: STAIR });
+  bx(boxes, -29, 1.5, 17.85, 8, 1, 0.15, WH1, SIGN);
+  bx(boxes, 14, 0, 14, 16, 4, 9, WH2);
+  bx(boxes, 26, 4, 20, 2.5, 1, 2.5, WH1);
+  stairs(boxes, { axis: 'z', dir: 1, from: 10, fixed: 20, width: 2.4, count: 8, rise: 0.5, run: 0.5, color: STAIR });
+  bx(boxes, 18, 2, 13.85, 8, 1, 0.15, WH2, SIGN);
+  bx(boxes, -14, 0, 2, 6, 2.4, 2.4, C1);
+  bx(boxes, -13.8, 2.4, 2.2, 5, 2.2, 2, C3);
+  bx(boxes, 4, 0, -6, 6, 2.4, 2.4, C2);
+  bx(boxes, 4.2, 2.4, -5.8, 5, 2.2, 2, C4);
+  bx(boxes, 22, 0, -4, 2.4, 2.4, 6, C3);
+  bx(boxes, 22.2, 2.4, -3.8, 2, 2.2, 5, C1);
+  bx(boxes, -24, 0, 22, 6, 2.4, 2.4, C4);
+  bx(boxes, -23.8, 2.4, 22.2, 5, 2.2, 2, C2);
+  bx(boxes, 6, 0, 20, 2.4, 2.4, 6, C1);
+  bx(boxes, 6.2, 2.4, 20.2, 2, 2.2, 5, C3);
+  bx(boxes, -6, 0, 12, 2.4, 1.8, 2.4, C2);
+  bx(boxes, 16, 0, 6, 2.4, 1.8, 2.4, C4);
+  bx(boxes, -30, 0, -6, 2.4, 1.8, 2.4, C3);
+  bx(boxes, 28, 0, 4, 2.4, 1.8, 2.4, C1);
+  bx(boxes, -10, 0, -24, 2.4, 1.8, 2.4, C2);
+  bx(boxes, 12, 0, -24, 2.4, 1.8, 2.4, C4);
+  bx(boxes, -32, 0, 22, 2.4, 1.8, 2.4, C2);
+  bx(boxes, 28, 0, 24, 2, 1.2, 2, C2);
+  bx(boxes, -33, 0, -27, 0.25, 3, 0.25, POLE);
+  bx(boxes, -33.15, 3, -27.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 33, 0, -27, 0.25, 3, 0.25, POLE);
+  bx(boxes, 32.85, 3, -27.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 33, 0, 27, 0.25, 3, 0.25, POLE);
+  bx(boxes, 32.85, 3, 26.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -33, 0, 27, 0.25, 3, 0.25, POLE);
+  bx(boxes, -33.15, 3, 26.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-32, 0, -27],  // 0
+    [0, 0, -27],  // 1
+    [32, 0, -27],  // 2
+    [32, 0, 27],  // 3
+    [0, 0, 27],  // 4
+    [-32, 0, 27],  // 5
+    [32, 0, 0],  // 6
+    [-32, 0, 0],  // 7
+    [-26.5, 0.35, -12.5],  // 8
+    [-26.5, 0.5, -15.5],  // 9
+    [-26.5, 0.5, -17.5],  // 10
+    [-26.5, 0.5, -19.5],  // 11
+    [-26.5, 0, -22],  // 12
+    [21.5, 0.35, -12.5],  // 13
+    [21.5, 0.5, -15.5],  // 14
+    [21.5, 0.5, -17.5],  // 15
+    [21.5, 0.5, -19.5],  // 16
+    [21.5, 0, -22],  // 17
+    [-26, 0, 25.5],  // 18
+    [-24.8, 1.5, 20.42625],  // 19
+    [-24.8, 3.0, 19.11375],  // 20
+    [-24.8, 4.0, 18.23875],  // 21
+    [-26, 4, 14],  // 22
+    [21.2, 0, 9],  // 23
+    [21.2, 1.5, 11.27],  // 24
+    [21.2, 3.0, 12.77],  // 25
+    [21.2, 4.0, 13.77],  // 26
+    [20, 4, 18],  // 27
+    [-20, 0.12, -17.5],  // 28
+    [0, 0.12, -17.5],  // 29
+    [14, 0.12, -17.5],  // 30
+    [0, 0.35, -12.5],  // 31
+    [0, 0, 4],  // 32
+    [-18, 0, 7],  // 33
+    [18, 0, 10],  // 34
+    [-32, 0.35, -12.5],  // 35
+    [32, 0.35, -12.5],  // 36
+    [-24.8, 0.5, 21.30125],  // 37
+    [-14, 0, 25.5],  // 38
+  ];
+  const links = [
+    [0, 1], [0, 12], [1, 2], [2, 17],
+    [3, 4], [3, 6], [4, 5], [4, 18],
+    [4, 38], [5, 38], [6, 34], [6, 36],
+    [7, 33], [7, 35], [8, 9], [8, 31],
+    [8, 35], [9, 10], [10, 11], [11, 12],
+    [12, 28], [13, 14], [13, 31], [13, 36],
+    [14, 15], [15, 16], [16, 17], [17, 30],
+    [18, 37], [18, 38], [19, 20], [19, 37],
+    [20, 21], [21, 22], [23, 24], [23, 34],
+    [24, 25], [25, 26], [26, 27], [28, 29],
+    [29, 30], [31, 32], [32, 33], [32, 34],
+  ];
+
+  return {
+    id: 'harborline', name: 'HARBORLINE',
+    spawns: spawns([[-32, 0, -27], [32, 0, -27], [-32, 0, 27], [32, 0, 27], [-32, 0, 0], [32, 0, 0], [-26.5, 0, -22], [21.2, 0, 9]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// SEQUOIA: giant-trunk grove. A NW terrace (top 1.5) and SE terrace (top 2) with stairs, a low E terrace (top 1), NE (top 3) and SW (top 2) canopy platforms on trunk legs with stairs, seven giant trunks with canopies, fallen logs and rocks/ferns as cover. Bounds: x in [-32,32], z in [-33,33].
+// ---------------------------------------------------------------------------
+function buildSequoia() {
+  const boxes = [];
+  const GROUND = 0x5d7048, WALL = 0x3e4f36, TER = 0x718355,
+    TER2 = 0x7d8f5c, TRUNK = 0x6e5138, CANOPY = 0x44683c,
+    DECK = 0xa8825c, STAIR = 0x96754f, LOG = 0x7d5f42,
+    ROCK = 0x8f948a, FERN = 0x4f7d3d, POLE = 0x3a4530,
+    LAMP = 0xffe9a3, GLOW = 0xb7e88a;
+
+  bx(boxes, -32, -1, -33, 64, 1, 66, GROUND);
+  perimeter(boxes, -32, 32, -33, 33, 5, WALL);
+  bx(boxes, -31, 0, -32, 16, 1.5, 14, TER);
+  stairs(boxes, { axis: 'x', dir: -1, from: -11, fixed: -24, width: 2, count: 3, rise: 0.5, run: 1.3333333333333333, color: STAIR });
+  bx(boxes, 16, 0, 18, 15, 2, 14, TER2);
+  stairs(boxes, { axis: 'z', dir: 1, from: 14, fixed: 22, width: 2, count: 4, rise: 0.5, run: 1.0, color: STAIR });
+  bx(boxes, 20, 0, -28, 11, 1, 12, TER);
+  stairs(boxes, { axis: 'z', dir: -1, from: -12, fixed: 24, width: 2, count: 2, rise: 0.5, run: 2.0, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: 1, from: 17, fixed: -22, width: 2, count: 4, rise: 0.25, run: 0.75, color: STAIR });
+  bx(boxes, 6, 2.5, -24, 10, 0.5, 6, DECK);
+  bx(boxes, 6.4, 0, -23.6, 0.4, 2.5, 0.4, TRUNK);
+  bx(boxes, 15.2, 0, -23.6, 0.4, 2.5, 0.4, TRUNK);
+  bx(boxes, 6.4, 0, -18.4, 0.4, 2.5, 0.4, TRUNK);
+  bx(boxes, 15.2, 0, -18.4, 0.4, 2.5, 0.4, TRUNK);
+  stairs(boxes, { axis: 'z', dir: -1, from: -14, fixed: 10, width: 2, count: 6, rise: 0.5, run: 0.6666666666666666, color: STAIR });
+  bx(boxes, 8, 3, -22, 2.5, 1, 2.5, FERN);
+  bx(boxes, -24, 1.5, 12, 9, 0.5, 5, DECK);
+  bx(boxes, -23.6, 0, 12.4, 0.4, 1.5, 0.4, TRUNK);
+  bx(boxes, -15.4, 0, 12.4, 0.4, 1.5, 0.4, TRUNK);
+  bx(boxes, -23.6, 0, 16.6, 0.4, 1.5, 0.4, TRUNK);
+  bx(boxes, -15.4, 0, 16.6, 0.4, 1.5, 0.4, TRUNK);
+  stairs(boxes, { axis: 'x', dir: -1, from: -11, fixed: 13.5, width: 2, count: 4, rise: 0.5, run: 1.0, color: STAIR });
+  bx(boxes, -28, 0, -8, 2.2, 7, 2.2, TRUNK);
+  bx(boxes, -29.8, 7, -9.8, 5.8, 1.2, 5.8, CANOPY);
+  bx(boxes, -4, 0, -31, 2.2, 7, 2.2, TRUNK);
+  bx(boxes, -5.8, 7, -32.8, 5.8, 1.2, 5.8, CANOPY);
+  bx(boxes, 28, 0, 10, 2.2, 7, 2.2, TRUNK);
+  bx(boxes, 26.2, 7, 8.2, 5.8, 1.2, 5.8, CANOPY);
+  bx(boxes, -14, 0, 24, 2.2, 7, 2.2, TRUNK);
+  bx(boxes, -15.8, 7, 22.2, 5.8, 1.2, 5.8, CANOPY);
+  bx(boxes, 12, 0, -4, 2.2, 7, 2.2, TRUNK);
+  bx(boxes, 10.2, 7, -5.8, 5.8, 1.2, 5.8, CANOPY);
+  bx(boxes, -2, 0, 28, 2.2, 7, 2.2, TRUNK);
+  bx(boxes, -3.8, 7, 26.2, 5.8, 1.2, 5.8, CANOPY);
+  bx(boxes, 27, 0, -14, 2.2, 7, 2.2, TRUNK);
+  bx(boxes, 25.2, 7, -15.8, 5.8, 1.2, 5.8, CANOPY);
+  bx(boxes, -4.15, 3, -30.8, 0.15, 1, 1.8, TRUNK, GLOW);
+  bx(boxes, -20, 0, -2, 14, 1.2, 2, LOG);
+  bx(boxes, 8, 0, 10, 2, 1.2, 12, LOG);
+  bx(boxes, -6, 0, 22, 12, 1.2, 2, LOG);
+  bx(boxes, -24, 0, 4, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, 18, 0, -18, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, 2, 0, -16, 1.8, 1.2, 1.8, FERN);
+  bx(boxes, -12, 0, -14, 1.8, 1.4, 1.8, ROCK);
+  bx(boxes, 14, 0, 4, 1.8, 1.2, 1.8, FERN);
+  bx(boxes, -28, 0, 20, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, 26, 0, 24, 1.8, 1.4, 1.8, FERN);
+  bx(boxes, 0, 0, 8, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, -18, 0, -22, 1.6, 1, 1.6, FERN);
+  bx(boxes, 4, 0, -28, 1.6, 1, 1.6, ROCK);
+  bx(boxes, 18, 0, 14, 4, 1, 1.6, LOG);
+  bx(boxes, 18.3, 1, 14.2, 3.4, 0.9, 1.2, LOG);
+  bx(boxes, -30, 0, -31, 0.25, 3, 0.25, POLE);
+  bx(boxes, -30.15, 3, -31.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 30, 0, -31, 0.25, 3, 0.25, POLE);
+  bx(boxes, 29.85, 3, -31.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 30, 0, 31, 0.25, 3, 0.25, POLE);
+  bx(boxes, 29.85, 3, 30.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -30, 0, 31, 0.25, 3, 0.25, POLE);
+  bx(boxes, -30.15, 3, 30.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-24, 1.5, -25],  // 0
+    [0, 0, -30],  // 1
+    [28, 0, -30],  // 2
+    [30, 0, 0],  // 3
+    [24, 2, 30],  // 4
+    [-3, 0, 30],  // 5
+    [-29, 0, 30],  // 6
+    [-29, 0, 0],  // 7
+    [-10, 0, -24],  // 8
+    [-11.646666666666667, 0.5, -23.0],  // 9
+    [-14.313333333333333, 1.5, -23.0],  // 10
+    [-17, 1.5, -25],  // 11
+    [23, 0, 13],  // 12
+    [23.0, 1.0, 15.52],  // 13
+    [23.0, 2.0, 17.52],  // 14
+    [24, 2, 22],  // 15
+    [25, 0, -11],  // 16
+    [25.0, 0.5, -12.98],  // 17
+    [25.0, 1.0, -14.98],  // 18
+    [25, 1, -20],  // 19
+    [11, 0, -13],  // 20
+    [11.0, 1.5, -15.646666666666667],  // 21
+    [11.0, 3.0, -17.64666666666667],  // 22
+    [11, 3, -21],  // 23
+    [14, 3, -21],  // 24
+    [-10, 0, 14.5],  // 25
+    [-12.48, 1.0, 14.5],  // 26
+    [-14.48, 2.0, 14.5],  // 27
+    [-18, 2, 14.5],  // 28
+    [0, 0, 0],  // 29
+    [-12, 0, 2],  // 30
+    [12, 0, 2],  // 31
+    [-12, 0, -12],  // 32
+    [0, 0, 14],  // 33
+    [-20, 0, -14],  // 34
+    [20, 2, 21],  // 35
+    [26, 0, 12],  // 36
+    [19.6, 1, -21],  // 37
+    [18.1, 0.5, -21],  // 38
+    [16, 0, -21],  // 39
+  ];
+  const links = [
+    [0, 11], [1, 2], [1, 8], [1, 20],
+    [3, 31], [4, 35], [5, 6], [6, 7],
+    [6, 33], [7, 34], [8, 9], [8, 32],
+    [9, 10], [10, 11], [12, 13], [12, 36],
+    [13, 14], [14, 15], [15, 35], [16, 17],
+    [16, 36], [17, 18], [18, 19], [19, 37],
+    [20, 21], [20, 39], [21, 22], [22, 23],
+    [23, 24], [25, 26], [25, 33], [26, 27],
+    [27, 28], [29, 30], [29, 31], [29, 32],
+    [29, 33], [31, 33], [32, 34], [37, 38],
+    [38, 39],
+  ];
+
+  return {
+    id: 'sequoia', name: 'SEQUOIA',
+    spawns: spawns([[-24, 1.5, -25], [28, 0, -30], [24, 2, 30], [-29, 0, 30], [-29, 0, 0], [30, 0, 0], [-10, 0, -24], [25, 0, -11]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain(), buildBastion(), buildTidemark(), buildHighfield(), buildAshenvale(), buildCrossdock(), buildPinecrest(), buildEmberyard(), buildHarborline(), buildSequoia()];
 
 
 // ---------------------------------------------------------------------------
