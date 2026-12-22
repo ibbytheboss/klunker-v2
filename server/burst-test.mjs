@@ -14,7 +14,7 @@
 //       deterministic sim-level botTick burst proof (seed 4242).
 //   (d) static audit: ui.js support+warden cards, app.js UI2SIM + offline
 //       cycle, server CLS_ALIAS + BOT_CLASSES, sim/bots byte-identical
-//       copies, kgl/audio rifle fallthrough, VERSION bumped to 1.16.0 at parent integration.
+//       copies, kgl/audio rifle fallthrough, VERSION bumped to 1.17.0 at parent integration.
 // Exit 0 = PASS, 1 = FAIL. Run: node burst-test.mjs
 import { spawn } from 'node:child_process';
 import http from 'node:http';
@@ -408,8 +408,8 @@ function phaseStatic() {
   check('D10 app.js WEAPON_VIEW has no burstrifle entry (falls through || rifle for remotes)',
     !app.includes('burstrifle:') && app.includes("WEAPON_VIEW[p.weaponId]||'rifle'"));
   const pkg = JSON.parse(read('server/package.json'));
-  check('D11 VERSION at 1.16.0 after parent integration bump',
-    srv.includes('klunker-v2-server/1.16.0') && pkg.version === '1.16.0', `package=${pkg.version}`);
+  check('D11 VERSION at 1.17.0 after parent integration bump',
+    srv.includes('klunker-v2-server/1.17.0') && pkg.version === '1.17.0', `package=${pkg.version}`);
 }
 
 async function main() {
