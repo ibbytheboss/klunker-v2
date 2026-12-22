@@ -5,6 +5,8 @@ const CLASSES = [
   { id: 'smgrunner', name: 'SMG RUNNER', weapon: 'Compact SMG', role: 'Run-and-gun close rush', stats: { DMG: 45, RNG: 35, ROF: 90, MOB: 88 } },
   { id: 'breacher', name: 'BREACHER', weapon: 'Pump Shotgun', role: 'Door-clearing room sweeper', stats: { DMG: 92, RNG: 22, ROF: 28, MOB: 58 } },
   { id: 'sidearm', name: 'SIDEARM', weapon: 'Sidearm Pistol', role: 'Fast backup, never caught empty', stats: { DMG: 70, RNG: 45, ROF: 65, MOB: 95 } },
+  { id: 'support', name: 'SUPPORT', weapon: 'Suppression LMG', role: 'Sustained fire that holds lanes and locks down space', stats: { DMG: 58, RNG: 72, ROF: 52, MOB: 50 } },
+  { id: 'warden', name: 'WARDEN', weapon: 'Triad Burst Rifle', role: 'Three-round bursts win mid-range duels', stats: { DMG: 78, RNG: 76, ROF: 48, MOB: 64 } },
 ];
 // Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
 const TINT_PALETTE = [0x5a6b4a, 0xe05545, 0x3f8fe0, 0x51b06a, 0xe0a93f, 0x9a6ae0, 0x3fc9b8, 0xd96aa8];
