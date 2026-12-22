@@ -102,7 +102,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.4.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.5.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -121,6 +121,10 @@ const DOM_WIN = Math.max(1, intEnv('KLUNKER_DOM_WIN', 100)); // domination win s
 const DOM_RADIUS = 6;
 const DOM_CAPTURE_TICKS = Math.max(1, Math.round(1.5 / TICK_DT)); // 1.5s at 20Hz = 30 ticks
 const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'ctf', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams')
+// Loadout tints (additive, cosmetic only): join may carry {tint} as a palette INDEX.
+// Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
+const TINT_PALETTE = [0x5a6b4a, 0xe05545, 0x3f8fe0, 0x51b06a, 0xe0a93f, 0x9a6ae0, 0x3fc9b8, 0xd96aa8];
+function sanitizeTint(v) { return (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < TINT_PALETTE.length) ? v : 0; }
 
 function intEnv(name, dflt) { const n = parseInt(process.env[name] || '', 10); return Number.isFinite(n) ? n : dflt; }
 function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
@@ -764,7 +768,7 @@ function stepDomination(room) {
   }
 }
 function scoreboardRow(pl) {
-  return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
+  return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, tint: sanitizeTint(pl.tint), kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
 }
 
 // ------------------------------------------------------------------ rooms --
@@ -829,7 +833,7 @@ function resetPlayerState(rec, spawn) {
   rec.kills = 0; rec.deaths = 0; rec.hits = 0;
 }
 
-function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefined }) {
+function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefined, tint = undefined }) {
   const id = nextId++;
   const assignedTeam = teamModeOf(room) ? pickTeam(room, team) : null;
   const spawn = pickSpawn(room, null, assignedTeam);
@@ -838,6 +842,7 @@ function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefine
     isBot: !!isBot, ws: ws || null, room,
     authKey: authKey || null, // normalized account key when signed in, else null (guest/bot)
     team: assignedTeam, // 'red'|'blue' in team modes, null in FFA (see pickTeam)
+    tint: sanitizeTint(tint), // palette index 0..7; bots overwritten round-robin in ensureBots; never persisted per-account
     state: null,
     input: null, lastInputAt: Date.now(), lastInputSeq: -1,
     alive: true, respawnAtTick: 0,
@@ -882,7 +887,7 @@ function broadcastEvent(room, ev, exceptId = null) {
 function snapshotPlayer(pl) {
   const st = pl.state;
   return {
-    id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null,
+    id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, tint: sanitizeTint(pl.tint),
     x: q2(st.x), y: q2(st.y), z: q2(st.z),
     yaw: q3(st.yaw), pitch: q3(st.pitch),
     hp: Math.max(0, Math.round(pl.state.hp)), maxHp: Math.max(1, Math.round(num(st.maxHp, 100))),
@@ -1000,7 +1005,8 @@ function ensureBots(room) {
   for (let i = bots; i < want; i++) {
     const name = BOT_NAMES[(room.key.length + i * 7) % BOT_NAMES.length] + (i >= BOT_NAMES.length ? i - BOT_NAMES.length + 1 : '');
     const cls = BOT_CLASSES[i % BOT_CLASSES.length];
-    createRec(room, { name, cls, ws: null, isBot: true });
+    const botRec = createRec(room, { name, cls, ws: null, isBot: true });
+    botRec.tint = i % TINT_PALETTE.length; // deterministic round-robin bot tints (visual variety by bot slot)
   }
 }
 
@@ -1399,7 +1405,7 @@ wss.on('connection', (ws) => {
         safeSend(ws, { t: 'error', error: 'room_full', map: mapId, mode: modeId, cap: ROOM_CAP });
         return;
       }
-      const rec = createRec(room, { name: msg.name, cls: msg.cls || msg.class || 'assault', ws, isBot: false, authKey, team: msg.team });
+      const rec = createRec(room, { name: msg.name, cls: msg.cls || msg.class || 'assault', ws, isBot: false, authKey, team: msg.team, tint: msg.tint });
       let career = null;
       if (authKey) {
         career = ensureCareer(authKey);
@@ -1412,7 +1418,7 @@ wss.on('connection', (ws) => {
       ensureBots(room);
       const st = rec.state;
       safeSend(ws, {
-        t: 'welcome', id: rec.id, map: room.map, mode: room.mode, cls: rec.cls,
+        t: 'welcome', id: rec.id, map: room.map, mode: room.mode, cls: rec.cls, tint: rec.tint,
         team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room),
         tickHz: TICK_HZ, tick: room.tick, cap: ROOM_CAP,
         spawn: { x: q2(st.x), y: q2(st.y), z: q2(st.z), yaw: q3(st.yaw) },
