@@ -20,7 +20,7 @@
 //   (d) static audit: ui.js LANCER card, app.js UI2SIM + offline cycle,
 //       server CLS_ALIAS + BOT_CLASSES, sim/bots byte-identical copies,
 //       kgl.js/audio.js rifle fallthrough (no explicit railgun case),
-//       VERSION bumped to 1.15.0 at parent integration.
+//       VERSION bumped to 1.16.0 at parent integration.
 // Gun Game ladder unchanged by design (railgun is class-only).
 // Exit 0 = PASS, 1 = FAIL. Run: node railgun-test.mjs
 import { spawn } from 'node:child_process';
@@ -732,8 +732,8 @@ function phaseStatic() {
   check('D9 audio.js rifle fallback covers railgun (no explicit railgun case)',
     audio.includes('unknown ids fall back to rifle') && !audio.includes('railgun'));
   const pkg = JSON.parse(read('server/package.json'));
-  check('D10 VERSION at 1.15.0 after parent integration bump',
-    srv.includes('klunker-v2-server/1.15.0') && pkg.version === '1.15.0', `package=${pkg.version}`);
+  check('D10 VERSION at 1.16.0 after parent integration bump',
+    srv.includes('klunker-v2-server/1.16.0') && pkg.version === '1.16.0', `package=${pkg.version}`);
 }
 
 async function main() {
