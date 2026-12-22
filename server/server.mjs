@@ -226,7 +226,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.12.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.13.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -606,7 +606,7 @@ function weaponOf(state) {
   }
   return WEAPONS.get(String(state?.weaponId || raw || '').toLowerCase()) || DEFAULT_WEAPON;
 }
-const CLS_ALIAS = { rifleman: 'assault', assault: 'assault', scout: 'scout', sniper: 'scout', marksman: 'scout', smg: 'smg', gunner: 'smg', runner: 'smg', heavy: 'breacher', breacher: 'breacher', support: 'support', medic: 'support', duelist: 'duelist', pistol: 'duelist', sidearm: 'duelist', warden: 'warden', burst: 'warden' };
+const CLS_ALIAS = { rifleman: 'assault', assault: 'assault', scout: 'scout', sniper: 'scout', marksman: 'scout', smg: 'smg', gunner: 'smg', runner: 'smg', heavy: 'breacher', breacher: 'breacher', support: 'support', medic: 'support', duelist: 'duelist', pistol: 'duelist', sidearm: 'duelist', warden: 'warden', burst: 'warden', lancer: 'lancer', railgunner: 'lancer', rail: 'lancer', railgun: 'lancer' };
 function canonCls(cls) { return CLS_ALIAS[String(cls || '').toLowerCase()] || 'assault'; }
 
 function syncState(st) {
@@ -1261,7 +1261,7 @@ function scoreboardRow(pl) {
 let nextId = 1;
 const rooms = new Map(); // key `${map}:${mode}` -> room
 const BOT_NAMES = ['Viper', 'Ghost', 'Nova', 'Pixel', 'Rogue', 'Echo', 'Jolt', 'Sable', 'Orion', 'Fable', 'Kite', 'Rune', 'Vanta', 'Onyx', 'Mira', 'Koda', 'Zev', 'Iris', 'Bodhi', 'Lux', 'Tarn', 'Wex', 'Nyx', 'Pax'];
-const BOT_CLASSES = ['assault', 'smg', 'scout', 'breacher', 'support', 'duelist', 'warden'];
+const BOT_CLASSES = ['assault', 'smg', 'scout', 'breacher', 'support', 'duelist', 'warden', 'lancer'];
 // MODES / TEAM_MODES are defined with the other consts at the top of the file.
 
 function roomKey(map, mode) { return `${sanitizeWord(map, 'depot')}:${sanitizeWord(mode, 'ffa')}`; }
