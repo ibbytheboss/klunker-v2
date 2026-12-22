@@ -158,6 +158,40 @@
 //   and scoreboard rows gain additive inf:true/false (false outside).
 //   Infected bots suppress fire and steer to the nearest survivor;
 //   survivor bots target infected as enemies (same-side filtered).
+// GUN GAME MODE (additive; join with mode:'gun', alias 'gungame'):
+//   FFA-style: team stays null in gun rooms, pickTeam is never consulted
+//   (gun is not in TEAM_MODES), friendly fire is N/A (FFA damage as today).
+//   Ladder of the 7 shipped weapons in order: 0 pistol, 1 burstrifle,
+//   2 rifle, 3 smg, 4 shotgun, 5 lmg, 6 sniper (classes duelist/warden/
+//   assault/gunner/breacher/support/scout respectively; weapon stats are
+//   the sim WEAPONS table). Join (human or bot) starts at stage 0 with
+//   that weapon at FULL mag + FULL reserve regardless of chosen cls (cls
+//   only sets movement/hp at join; stage weapon governs firing). Respawn
+//   keeps the current (post-demote) stage weapon refilled full. A gun
+//   kill (both resolveShot paths, shooter != victim) advances the killer
+//   exactly one stage IMMEDIATELY in the kill tick (weapon/ammo/reserve
+//   swap, hp/position/movement unchanged, normal kill credit unchanged)
+//   and emits exactly one gun_advance to the killer. ANY death in a gun
+//   room demotes the victim one stage (floor 0), exactly once per death;
+//   respawn carries the demoted stage weapon full. First player whose
+//   stage reaches KLUNKER_GUN_WIN_STAGE (default 6, clamped [1,6]) ON AN
+//   ADVANCE wins: exactly one {t:'event',kind:'gun_win',winner:<player
+//   id>,...}, signed-in winner credited wins+1/xp+100 exactly once inside
+//   gun.winnerCredited, everyone else 0 win credit; progression then
+//   FREEZES (no further advance/demote; room stays playable, respawns
+//   keep the frozen stage weapon). Broadcast additively: welcome and
+//   every snap gain gun:{mode:'gun',stages:[7 weapon ids in ladder
+//   order],ladder:[{id,stage,weapon,kills}] sorted stage desc then kills
+//   desc (tiebreak id asc),winStage,winner:<player id|null>} - null
+//   outside gun rooms, where dom stays null, snap hp stays null, ctf/inf
+//   stay null and welcome hp stays numeric health. 'gun' was verified
+//   unused as a word/field on welcome/snap before use (no collision, like
+//   'inf' before it; dom/ctf/inf/hp are taken by their own payloads).
+//   Snapshot player and scoreboard rows gain additive gunStage int
+//   (0..6 in gun rooms, 0 outside - present on all rows in all modes).
+//   Bots start stage 0 and advance/demote through the same server funnel
+//   (no bots.js change); botInput reads the live sim state each tick, so
+//   it fires/reloads the bot's CURRENT stage weapon as-is.
 //   CTF bots (server botInput only, gated on ctf): priority on each
 //   3-5s/state-change retarget - carrying -> own base; own flag carried
 //   by an enemy -> chase the carrier; enemy flag dropped -> the drop
@@ -192,7 +226,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.10.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.11.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -214,13 +248,14 @@ const HP_ROTATE_TICKS = Math.max(1, Math.round(HP_ROTATE_SEC / TICK_DT)); // rot
 const CTF_WIN = Math.max(1, intEnv('KLUNKER_CTF_WIN', 3)); // capture-the-flag win score (default 3; env seam for tests only)
 const INFECTED_ROUND_SEC = (() => { const n = num(process.env.KLUNKER_INFECTED_ROUND_SEC, 180); return Number.isFinite(n) && n >= 1 ? Math.min(3600, n) : 180; })(); // infection round length (default 180s; env seam for tests only, clamped like HP rotate)
 const INFECTED_ROUND_TICKS = Math.max(1, Math.round(INFECTED_ROUND_SEC / TICK_DT));
+const GUN_WIN_STAGE = (() => { const n = num(process.env.KLUNKER_GUN_WIN_STAGE, 6); return Number.isFinite(n) && n >= 1 ? Math.min(6, Math.floor(n)) : 6; })(); // gun-game win stage (default 6; env seam for tests only, clamped [1,6] like HP rotate)
 const INFECTED_CONVERT_DIST = 2.0; // touch-conversion radius (m, XZ; |dy| <= 2 also required)
 const CTF_RADIUS = 6; // base capture radius (m, XZ)
 const CTF_PICKUP_DIST = 2.5; // enemy flag pickup radius (m, XZ; |dy| <= 3 also required)
 const CTF_RETURN_DIST = 3; // own dropped-flag return radius (m, XZ; |dy| <= 3 also required)
 const DOM_RADIUS = 6;
 const DOM_CAPTURE_TICKS = Math.max(1, Math.round(1.5 / TICK_DT)); // 1.5s at 20Hz = 30 ticks
-const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'hardpoint', 'hp', 'ctf', 'capture', 'infected', 'infection', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams', 'hp' aliases to 'hardpoint', 'capture' aliases to 'ctf', 'infection' aliases to 'infected')
+const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'hardpoint', 'hp', 'ctf', 'capture', 'infected', 'infection', 'gun', 'gungame', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams', 'hp' aliases to 'hardpoint', 'capture' aliases to 'ctf', 'infection' aliases to 'infected', 'gungame' aliases to 'gun')
 // Loadout tints (additive, cosmetic only): join may carry {tint} as a palette INDEX.
 // Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
 const TINT_PALETTE = [0x5a6b4a, 0xe05545, 0x3f8fe0, 0x51b06a, 0xe0a93f, 0x9a6ae0, 0x3fc9b8, 0xd96aa8];
@@ -767,6 +802,7 @@ function normalizeModeId(v) {
   if (s === 'hp') return 'hardpoint'; // lobby alias -> canonical mode
   if (s === 'capture') return 'ctf'; // lobby alias -> canonical mode
   if (s === 'infection') return 'infected'; // lobby alias -> canonical mode
+  if (s === 'gungame') return 'gun'; // lobby alias -> canonical mode
   return s; // unknown modes keep their historical pass-through room keying
 }
 function teamCounts(room) {
@@ -1125,8 +1161,100 @@ function stepInfected(room) {
     infWin(room, aliveSurvivors >= 1 ? 'survivors' : 'infected'); // expiry with no live survivor (all awaiting respawn) falls to infected
   }
 }
+// ----------------------------------------------------------------- gun game --
+const GUN_STAGES = ['pistol', 'burstrifle', 'rifle', 'smg', 'shotgun', 'lmg', 'sniper']; // stage 0..6 ladder (sim WEAPONS ids)
+function isGun(room) { return !!(room && room.mode === 'gun'); }
+function initGun(room) {
+  if (!isGun(room)) { room.gun = null; return; }
+  room.gun = { winner: null, winnerCredited: false };
+}
+function gunStageOf(rec) {
+  const n = Math.round(num(rec && rec.gunStage, 0));
+  return Number.isFinite(n) ? clamp(n, 0, GUN_STAGES.length - 1) : 0;
+}
+// Server-only stage weapon swap onto the LIVE sim player record. Nothing
+// in sim.js caches the weapon: tryShoot/startReload/finishReloadIfDue all
+// re-read p.weapon on every call, and weaponOf() prefers the p.weapon
+// OBJECT over p.weaponId - so swapping the sim WEAPONS object (never a
+// normalised server-WEAPONS entry) plus ammo/reserve and clearing every
+// latch/reload/shot-clock gate (mirroring sim respawnPlayer's reset)
+// cleanly drives the new weapon in both shot paths. hp/pos/vel/classDef
+// are deliberately untouched (chosen cls keeps movement/hp).
+function applyGunWeapon(rec, stage) {
+  if (!rec || !rec.state) return;
+  const st = rec.state;
+  const idx = Number.isFinite(stage) ? clamp(Math.round(stage), 0, GUN_STAGES.length - 1) : 0;
+  const wid = GUN_STAGES[idx];
+  const w = (SIM_WEAPONS && SIM_WEAPONS[wid]) || null;
+  rec.gunStage = idx;
+  if (!w) return; // shipped sim always provides the ladder; leave state untouched otherwise
+  st.weapon = w;
+  st.weaponId = w.id;
+  st.ammoInMag = w.magSize;
+  st.reserveAmmo = w.reserveAmmo;
+  st.reloading = false; st.reloadEndsAt = 0;
+  st.lastShotAt = -Infinity; st.bloomDeg = 0; st.recoilPitchDeg = 0;
+  st._semiLatch = false; st._burstLatch = false; st._burstLeft = 0; st._burstNextAt = -Infinity;
+  st.triggerHeld = false;
+  rec.ammo = magOf(weaponOf(st));
+  rec.reloadingUntilTick = 0; rec.nextFireAtTick = 0; rec.lastFireTick = -999;
+}
+function applyGunJoin(rec) {
+  if (!rec || !rec.room || !isGun(rec.room)) return;
+  applyGunWeapon(rec, 0); // stage 0 pistol at full mag + full reserve, regardless of chosen cls
+}
+function gunLadder(room) {
+  return [...room.players.values()]
+    .map((pl) => ({ id: pl.id, stage: gunStageOf(pl), weapon: GUN_STAGES[gunStageOf(pl)] || 'pistol', kills: pl.kills || 0 }))
+    .sort((a, b) => (b.stage - a.stage) || (b.kills - a.kills) || (a.id - b.id));
+}
+function gunPayload(room) {
+  if (!isGun(room) || !room.gun) return null;
+  return {
+    mode: 'gun',
+    stages: [...GUN_STAGES],
+    ladder: gunLadder(room),
+    winStage: GUN_WIN_STAGE,
+    winner: room.gun.winner,
+  };
+}
+// The single gun progression funnel: called exactly once per death from
+// inside each resolveShot kill guard (shooter != victim already known:
+// both paths skip self-hits). Advances the killer one stage immediately
+// (same tick as kill credit, which the caller has already applied),
+// demotes the victim one stage (floor 0; the respawn re-apply carries it),
+// then settles the win + exactly-once credit. A no-op outside gun rooms
+// and after the win freeze (no further advance or demote).
+function onGunKill(room, shooter, victim) {
+  if (!isGun(room) || !room.gun || room.gun.winner) return;
+  if (!shooter || !victim || shooter.id === victim.id) return;
+  victim.gunStage = Math.max(0, gunStageOf(victim) - 1);
+  applyGunWeapon(victim, victim.gunStage); // dead state is recreated at respawn; this keeps the death-wait snapshot consistent
+  const oldStage = gunStageOf(shooter);
+  const newStage = Math.min(GUN_STAGES.length - 1, oldStage + 1);
+  if (newStage > oldStage) {
+    applyGunWeapon(shooter, newStage);
+    send(shooter, { t: 'event', kind: 'gun_advance', id: shooter.id, stage: newStage, weapon: GUN_STAGES[newStage] });
+    if (newStage >= GUN_WIN_STAGE) {
+      room.gun.winner = shooter.id;
+      if (!room.gun.winnerCredited) { // exactly once, mirroring Domination/Hardpoint/CTF/Infection winnerCredited guards
+        room.gun.winnerCredited = true;
+        if (shooter.authKey) { creditCareer(shooter.authKey, 'wins'); addXp(shooter.authKey, 100); }
+      }
+      broadcastEvent(room, { kind: 'gun_win', winner: shooter.id, winStage: GUN_WIN_STAGE, stage: newStage, weapon: GUN_STAGES[newStage], ladder: gunLadder(room) });
+    }
+  }
+}
+// Safety-net demote for a death that reached hp<=0 without either kill
+// path (both paths already demote via onGunKill and flip alive first, so
+// this never double-demotes: it only runs while rec.alive is still true).
+function onGunDeath(room, victim) {
+  if (!isGun(room) || !room.gun || room.gun.winner || !victim) return;
+  victim.gunStage = Math.max(0, gunStageOf(victim) - 1);
+  applyGunWeapon(victim, victim.gunStage);
+}
 function scoreboardRow(pl) {
-  return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, inf: !!(pl.room && isInfected(pl.room) && pl.infected), tint: sanitizeTint(pl.tint), kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
+  return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, inf: !!(pl.room && isInfected(pl.room) && pl.infected), gunStage: (pl.room && isGun(pl.room)) ? gunStageOf(pl) : 0, tint: sanitizeTint(pl.tint), kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
 }
 
 // ------------------------------------------------------------------ rooms --
@@ -1153,6 +1281,7 @@ function getOrCreateRoom(mapId, modeId) {
     initHp(room);
     initCtf(room);
     initInf(room);
+    initGun(room);
     rooms.set(key, room);
   }
   return room;
@@ -1204,6 +1333,7 @@ function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefine
     authKey: authKey || null, // normalized account key when signed in, else null (guest/bot)
     team: assignedTeam, // 'red'|'blue' in team modes, null in FFA (see pickTeam)
     infected: false, // infection mode side (false = survivor); seeded for the first human joiner below
+    gunStage: 0, // gun-game ladder stage (stage weapon applied at join below; 0 outside gun rooms)
     tint: sanitizeTint(tint), // palette index 0..7; bots overwritten round-robin in ensureBots; never persisted per-account
     state: null,
     input: null, lastInputAt: Date.now(), lastInputSeq: -1,
@@ -1215,6 +1345,7 @@ function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefine
     joinedAtTick: room.tick,
   };
   resetPlayerState(rec, spawn);
+  applyGunJoin(rec); // gun rooms: stage-0 pistol full, regardless of chosen cls (covers bots via the same funnel)
   rec.history.length = 0;
   room.players.set(id, rec);
   // Infection seed: exactly one infected, deterministically the first HUMAN
@@ -1258,7 +1389,7 @@ function broadcastEvent(room, ev, exceptId = null) {
 function snapshotPlayer(pl) {
   const st = pl.state;
   return {
-    id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, inf: !!(pl.room && isInfected(pl.room) && pl.infected), tint: sanitizeTint(pl.tint),
+    id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, inf: !!(pl.room && isInfected(pl.room) && pl.infected), gunStage: (pl.room && isGun(pl.room)) ? gunStageOf(pl) : 0, tint: sanitizeTint(pl.tint),
     x: q2(st.x), y: q2(st.y), z: q2(st.z),
     yaw: q3(st.yaw), pitch: q3(st.pitch),
     hp: Math.max(0, Math.round(pl.state.hp)), maxHp: Math.max(1, Math.round(num(st.maxHp, 100))),
@@ -1543,6 +1674,7 @@ function resolveShot(room, shooter, input) {
           weapon: w.id, head: !!pel.headshot, dist: q2(pel.dist),
           killerKills: shooter.kills, victimDeaths: victim.deaths,
         });
+        onGunKill(room, shooter, victim); // gun game: advance killer + demote victim (no-op outside gun / after freeze)
       }
     }
     return;
@@ -1614,6 +1746,7 @@ function resolveShot(room, shooter, input) {
         weapon: w.id, head: isHead, dist: q2(best.t),
         killerKills: shooter.kills, victimDeaths: victim.deaths,
       });
+        onGunKill(room, shooter, victim); // gun game: advance killer + demote victim (no-op outside gun / after freeze)
     }
   }
 }
@@ -1644,6 +1777,7 @@ function stepRoom(room) {
       const kills = rec.kills, deaths = rec.deaths;
       dropCtfFlag(room, rec); // ctf: respawn reset safety net (kill paths already dropped it)
       rec.state = makeSimPlayer(rec.cls, spawn, rec.id, rec.name);
+      if (isGun(room)) applyGunWeapon(rec, gunStageOf(rec)); // gun: respawn keeps the current (demoted/frozen) stage weapon at full mag + reserve
       rec.kills = kills; rec.deaths = deaths;
       rec.alive = true; rec.ammo = magOf(weaponOf(rec.state));
       rec.reloadingUntilTick = 0; rec.nextFireAtTick = 0; rec.respawnAtTick = 0;
@@ -1680,14 +1814,14 @@ function stepRoom(room) {
     });
     if (rec.history.length > HISTORY_TICKS) rec.history.shift();
     rec.state.hp = clamp(num(rec.state.hp, 100), 0, Math.max(1, num(rec.state.maxHp, 100)));
-    if (rec.alive && rec.state.hp <= 0) { rec.alive = false; rec.respawnAtTick = tick + RESPAWN_TICKS; dropCtfFlag(room, rec); }
+    if (rec.alive && rec.state.hp <= 0) { rec.alive = false; rec.respawnAtTick = tick + RESPAWN_TICKS; dropCtfFlag(room, rec); onGunDeath(room, rec); } // gun: safety-net demote only if no kill path ran (those flip alive first)
   }
   stepDomination(room);
   stepHardpoint(room);
   stepCtf(room);
   stepInfected(room);
   // Snapshot broadcast (scoreboard embedded every tick).
-  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room), hp: hpPayload(room), ctf: ctfPayload(room), inf: infPayload(room) };
+  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room), hp: hpPayload(room), ctf: ctfPayload(room), inf: infPayload(room), gun: gunPayload(room) };
   broadcast(room, snap);
 }
 
@@ -1874,7 +2008,7 @@ wss.on('connection', (ws) => {
       const st = rec.state;
       safeSend(ws, {
         t: 'welcome', id: rec.id, map: room.map, mode: room.mode, cls: rec.cls, tint: rec.tint,
-        team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room), ctf: ctfPayload(room), inf: infPayload(room) ?? null,
+        team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room), ctf: ctfPayload(room), inf: infPayload(room) ?? null, gun: gunPayload(room),
         tickHz: TICK_HZ, tick: room.tick, cap: ROOM_CAP,
         spawn: { x: q2(st.x), y: q2(st.y), z: q2(st.z), yaw: q3(st.yaw) },
         weapon: weaponOf(st).id, hp: isHardpoint(room) ? hpPayload(room) : Math.round(st.hp), maxHp: Math.round(num(st.maxHp, 100)), // hardpoint: hp carries the mode payload per spec (health is in players[self].hp); other modes keep the historical numeric hp
