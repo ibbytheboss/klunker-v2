@@ -73,6 +73,31 @@
 //   scores:{red,blue},winner}; outside domination dom is null on both.
 //   Domination bots with no close visible enemy retarget the nearest
 //   unowned/enemy zone (re-picked every 3-5s) via waypoint steering.
+//
+// HARDPOINT MODE (additive; join with mode:'hardpoint', alias 'hp'):
+//   Red/blue teams exactly as TEAMS/DOMINATION. Three candidate zones
+//   A/B/C are placed exactly like Domination zones (waypoint bounds
+//   20/50/80% x, mid z, snapped to distinct nearest waypoints, r=6), but
+//   exactly ONE zone is active at a time. The active zone rotates
+//   A->B->C->A every KLUNKER_HP_ROTATE_SEC seconds (default 30; env seam
+//   for tests only, clamped to [1,3600]). On rotation the new active
+//   zone starts fresh (owner null, progress 0, captureTeam null); the
+//   previous zone keeps its last owner/progress in the payload but does
+//   NOT score and does NOT capture while inactive. Capture follows the
+//   Domination rules for the ACTIVE zone only (sole/nearer team inside
+//   progresses 1/1.5s, contested regresses, empty decays). Scoring is
+//   1 pt/sec to the owner of the ACTIVE zone only (fractional, like
+//   domination). First team to KLUNKER_HP_WIN (default 100; env seam)
+//   emits {t:'event',kind:'hardpoint_win',winner,scores,...} exactly
+//   once, credits signed-in winners wins+1/xp+100 exactly once inside
+//   that guard, then FREEZES scoring, capture AND rotation (the room
+//   stays playable). Broadcast additively: welcome and every snap gain
+//   hp:{mode:'hardpoint',zones:[{id,x,z,r,owner,progress,captureTeam,
+//   active}],activeId,scores:{red,blue},winner,rotateInSec}; outside
+//   hardpoint hp is null on both, and dom stays pure null in hardpoint.
+//   Hardpoint bots mirror Domination retargeting but steer only to the
+//   ACTIVE zone waypoint, re-picked every 3-5s and immediately on
+//   rotation; they fight only enemies within 45m with LOS.
 ////
 // SIM ADAPTER (the seam with the parallel sim build):
 //   import { createPlayer, stepPlayer, WEAPONS, tryShoot } from './sim.js'
@@ -102,7 +127,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.6.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.7.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -116,11 +141,14 @@ const REWIND_MAX_TICKS = 10;       // 500 ms hard clamp on lag rewind
 const WORLD_BOUND = 250;
 const HEARTBEAT_MS = 15000;
 const STALE_INPUT_MS = 300;
-const TEAM_MODES = new Set(['teams', 'domination']); // modes with red/blue teams + friendly fire OFF
+const TEAM_MODES = new Set(['teams', 'domination', 'hardpoint']); // modes with red/blue teams + friendly fire OFF
 const DOM_WIN = Math.max(1, intEnv('KLUNKER_DOM_WIN', 100)); // domination win score (default 100; env seam for tests)
+const HP_WIN = Math.max(1, intEnv('KLUNKER_HP_WIN', 100)); // hardpoint win score (default 100; env seam for tests only)
+const HP_ROTATE_SEC = (() => { const n = num(process.env.KLUNKER_HP_ROTATE_SEC, 30); return Number.isFinite(n) && n >= 1 ? Math.min(3600, n) : 30; })(); // hardpoint rotation interval (default 30s; env seam for tests only, sane-clamped)
+const HP_ROTATE_TICKS = Math.max(1, Math.round(HP_ROTATE_SEC / TICK_DT)); // rotation interval in ticks
 const DOM_RADIUS = 6;
 const DOM_CAPTURE_TICKS = Math.max(1, Math.round(1.5 / TICK_DT)); // 1.5s at 20Hz = 30 ticks
-const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'ctf', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams')
+const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'hardpoint', 'hp', 'ctf', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams', 'hp' aliases to 'hardpoint')
 // Loadout tints (additive, cosmetic only): join may carry {tint} as a palette INDEX.
 // Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
 const TINT_PALETTE = [0x5a6b4a, 0xe05545, 0x3f8fe0, 0x51b06a, 0xe0a93f, 0x9a6ae0, 0x3fc9b8, 0xd96aa8];
@@ -664,6 +692,7 @@ function teamModeOf(room) { return room && TEAM_MODES.has(room.mode) ? room.mode
 function normalizeModeId(v) {
   const s = sanitizeWord(v, 'ffa');
   if (s === 'tdm' || s === 'team') return 'teams'; // lobby alias -> canonical mode
+  if (s === 'hp') return 'hardpoint'; // lobby alias -> canonical mode
   return s; // unknown modes keep their historical pass-through room keying
 }
 function teamCounts(room) {
@@ -777,6 +806,86 @@ function stepDomination(room) {
     broadcastEvent(room, { kind: 'domination_win', winner: dom.winner, scores: { red: q2(dom.scores.red), blue: q2(dom.scores.blue) } });
   }
 }
+function isHardpoint(room) { return !!(room && room.mode === 'hardpoint'); }
+function initHp(room) {
+  if (!isHardpoint(room)) { room.hp = null; return; }
+  room.hp = {
+    zones: domZonesForMap(room.mapDef), // same placement as Domination zones A/B/C (distinct snapped waypoints, r=6, waypoint y kept)
+    scores: { red: 0, blue: 0 }, winner: null, winnerCredited: false,
+    activeIdx: 0, rotateAtTick: HP_ROTATE_TICKS, lastRotatedTick: 0,
+  };
+  room.hp.zones.forEach((z, i) => { z.active = i === 0; });
+}
+function hpPayload(room) {
+  if (!isHardpoint(room) || !room.hp) return null;
+  const hp = room.hp;
+  const activeId = hp.zones[hp.activeIdx] ? hp.zones[hp.activeIdx].id : null;
+  return {
+    mode: 'hardpoint',
+    zones: hp.zones.map((z, i) => ({ id: z.id, x: q2(z.x), z: q2(z.z), r: q2(z.r), owner: z.owner, progress: q3(clamp(z.progress, 0, 1)), captureTeam: z.captureTeam, active: i === hp.activeIdx })),
+    activeId,
+    scores: { red: q2(hp.scores.red), blue: q2(hp.scores.blue) },
+    winner: hp.winner,
+    rotateInSec: hp.winner ? 0 : q2(Math.max(0, (hp.rotateAtTick - room.tick) * TICK_DT)),
+  };
+}
+function stepHardpoint(room) {
+  if (!isHardpoint(room) || !room.hp) return;
+  const hp = room.hp;
+  if (hp.winner) return; // frozen after win: scoring + capture + rotation stop, room stays playable
+  if (room.tick >= hp.rotateAtTick) {
+    // Rotate A->B->C->A... The previous zone keeps its last owner/progress
+    // recorded (payload still lists it, active:false) but from here on it
+    // neither scores nor captures. The new active zone starts fresh.
+    hp.activeIdx = (hp.activeIdx + 1) % hp.zones.length;
+    const nz = hp.zones[hp.activeIdx];
+    nz.owner = null; nz.progress = 0; nz.captureTeam = null;
+    hp.rotateAtTick = room.tick + HP_ROTATE_TICKS;
+    hp.lastRotatedTick = room.tick;
+  }
+  hp.zones.forEach((z, i) => { z.active = i === hp.activeIdx; });
+  const zone = hp.zones[hp.activeIdx];
+  if (!zone) return;
+  // Capture: Domination rules, ACTIVE zone only.
+  const decay = 1 / DOM_CAPTURE_TICKS;
+  let nRed = 0, nBlue = 0, nearRed = Infinity, nearBlue = Infinity;
+  for (const pl of room.players.values()) {
+    if (!pl.alive || num(pl.state.hp, 0) <= 0 || (pl.team !== 'red' && pl.team !== 'blue')) continue;
+    const d = Math.hypot(num(pl.state.x, 0) - zone.x, num(pl.state.z, 0) - zone.z);
+    if (d > zone.r) continue;
+    if (pl.team === 'red') { nRed += 1; if (d < nearRed) nearRed = d; } else { nBlue += 1; if (d < nearBlue) nearBlue = d; }
+  }
+  const contested = nRed > 0 && nBlue > 0 && (nearRed <= 2 || nearBlue <= 2);
+  if (contested) {
+    zone.progress = Math.max(0, zone.progress - decay);
+    if (zone.progress <= 0) zone.captureTeam = null;
+  } else {
+    let team = null;
+    if (nRed > 0 && nBlue === 0) team = 'red';
+    else if (nBlue > 0 && nRed === 0) team = 'blue';
+    else if (nRed > 0 && nBlue > 0) team = nearRed <= nearBlue ? 'red' : 'blue'; // nearer team progresses
+    if (!team) {
+      zone.progress = Math.max(0, zone.progress - decay);
+      if (zone.progress <= 0) zone.captureTeam = null;
+    } else if (zone.owner === team) {
+      zone.progress = 0; zone.captureTeam = null;
+    } else {
+      if (zone.captureTeam !== team) { zone.captureTeam = team; zone.progress = 0; }
+      zone.progress += decay;
+      if (zone.progress >= 1) { zone.owner = team; zone.progress = 0; zone.captureTeam = null; }
+    }
+  }
+  // Scoring: 1 pt/sec to the owner of the ACTIVE zone only.
+  if (zone.owner === 'red' || zone.owner === 'blue') hp.scores[zone.owner] += TICK_DT;
+  if (hp.scores.red >= HP_WIN || hp.scores.blue >= HP_WIN) {
+    hp.winner = hp.scores.red === hp.scores.blue ? 'red' : (hp.scores.red > hp.scores.blue ? 'red' : 'blue');
+    if (!hp.winnerCredited) { // exactly once, mirroring Domination's winnerCredited pattern
+      hp.winnerCredited = true;
+      for (const pl of room.players.values()) if (pl.authKey && pl.team === hp.winner) { creditCareer(pl.authKey, 'wins'); addXp(pl.authKey, 100); }
+    }
+    broadcastEvent(room, { kind: 'hardpoint_win', winner: hp.winner, scores: { red: q2(hp.scores.red), blue: q2(hp.scores.blue) }, activeId: hp.zones[hp.activeIdx] ? hp.zones[hp.activeIdx].id : null });
+  }
+}
 function scoreboardRow(pl) {
   return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, tint: sanitizeTint(pl.tint), kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
 }
@@ -802,6 +911,7 @@ function getOrCreateRoom(mapId, modeId) {
       startedAt: Date.now(),
     };
     initDom(room);
+    initHp(room);
     rooms.set(key, room);
   }
   return room;
@@ -935,6 +1045,12 @@ function botInput(room, rec) {
     const td = Math.hypot(num(target.state.x, 0) - num(st.x, 0), num(target.state.z, 0) - num(st.z, 0));
     if (td > 45 || !hasLOS(room, eyeOf(st), eyeOf(target.state))) { target = null; bot.targetId = null; }
   }
+  if (target && isHardpoint(room)) {
+    // Hardpoint bots mirror Domination: fight only a close visible enemy;
+    // otherwise they steer to the ACTIVE hardpoint zone below.
+    const td = Math.hypot(num(target.state.x, 0) - num(st.x, 0), num(target.state.z, 0) - num(st.z, 0));
+    if (td > 45 || !hasLOS(room, eyeOf(st), eyeOf(target.state))) { target = null; bot.targetId = null; }
+  }
   if (target && now >= bot.thinkAt) {
     bot.thinkAt = now + 10; // re-strafe every 0.5 s
     bot.strafeDir = Math.random() < 0.5 ? -1 : 1;
@@ -982,6 +1098,28 @@ function botInput(room, rec) {
       inp.yaw = st.yaw; inp.pitch = st.pitch;
       inp.mz = (Math.abs(dx) < 1.5 && Math.abs(dz) < 1.5) ? 0 : 1; inp.sprint = true;
       return inp;
+    }
+  }
+  // Hardpoint: head for the ACTIVE zone waypoint, re-picked every 3-5s and
+  // immediately on rotation (bot.hpSeenRotate lags room.hp.lastRotatedTick).
+  if (isHardpoint(room) && room.hp) {
+    const active = room.hp.zones[room.hp.activeIdx];
+    if (active) {
+      const rotated = bot.hpSeenRotate !== room.hp.lastRotatedTick;
+      if (!bot.wp || bot.hpZoneId !== active.id || now >= (bot.hpThinkAt || 0) || rotated) {
+        bot.hpZoneId = active.id;
+        bot.hpSeenRotate = room.hp.lastRotatedTick;
+        bot.wp = { x: active.x, y: active.y, z: active.z };
+        bot.hpThinkAt = now + 60 + Math.floor(Math.random() * 41); // 3-5s
+      }
+      if (bot.wp) {
+        const dx = bot.wp.x - num(st.x, 0), dz = bot.wp.z - num(st.z, 0);
+        const desiredYaw = Math.atan2(-dx, -dz);
+        st.yaw += clamp(wrapAngle(desiredYaw - st.yaw), -0.12, 0.12);
+        inp.yaw = st.yaw; inp.pitch = st.pitch;
+        inp.mz = (Math.abs(dx) < 1.5 && Math.abs(dz) < 1.5) ? 0 : 1; inp.sprint = true;
+        return inp;
+      }
     }
   }
   const wps = Array.isArray(room.mapDef.waypoints) && room.mapDef.waypoints.length
@@ -1243,8 +1381,9 @@ function stepRoom(room) {
     if (rec.alive && rec.state.hp <= 0) { rec.alive = false; rec.respawnAtTick = tick + RESPAWN_TICKS; }
   }
   stepDomination(room);
+  stepHardpoint(room);
   // Snapshot broadcast (scoreboard embedded every tick).
-  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room) };
+  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room), hp: hpPayload(room) };
   broadcast(room, snap);
 }
 
@@ -1404,7 +1543,7 @@ wss.on('connection', (ws) => {
         authKey = authKeyName;
       }
       const mapId = sanitizeWord(msg.map, 'depot');
-      const modeId = normalizeModeId(msg.mode); // 'tdm'/'team' aliases -> 'teams'
+      const modeId = normalizeModeId(msg.mode); // 'tdm'/'team' aliases -> 'teams'; 'hp' alias -> 'hardpoint'
       const room = getOrCreateRoom(mapId, modeId);
       if (teamModeOf(room) && room.players.size % 2 === 1 && room.players.size + 1 >= ROOM_CAP) {
         // Refuse a join that would land at the cap on an odd headcount and
@@ -1434,7 +1573,7 @@ wss.on('connection', (ws) => {
         team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room),
         tickHz: TICK_HZ, tick: room.tick, cap: ROOM_CAP,
         spawn: { x: q2(st.x), y: q2(st.y), z: q2(st.z), yaw: q3(st.yaw) },
-        weapon: weaponOf(st).id, hp: Math.round(st.hp), maxHp: Math.round(num(st.maxHp, 100)),
+        weapon: weaponOf(st).id, hp: isHardpoint(room) ? hpPayload(room) : Math.round(st.hp), maxHp: Math.round(num(st.maxHp, 100)), // hardpoint: hp carries the mode payload per spec (health is in players[self].hp); other modes keep the historical numeric hp
         auth: authKey ? { signedIn: true, name: acct.name } : { signedIn: false },
         career,
         players: [...room.players.values()].map(snapshotPlayer),
