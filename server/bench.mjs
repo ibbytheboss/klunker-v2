@@ -16,6 +16,7 @@
 // ============================================================================
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import https from 'node:https';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +42,8 @@ function freePort() {
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 function httpJson(url) {
   return new Promise((resolve, reject) => {
-    http.get(url, (res) => {
+    const lib = url.startsWith('https:') ? https : http;
+    lib.get(url, (res) => {
       let b = ''; res.on('data', c => b += c); res.on('end', () => { try { resolve(JSON.parse(b)); } catch (e) { reject(e); } });
     }).on('error', reject);
   });
@@ -170,7 +172,8 @@ async function main() {
   let child = null, base, wsUrl, port;
   if (EXTERNAL_URL) {
     const u = new URL(EXTERNAL_URL);
-    base = `http://${u.hostname}:${u.port}`; wsUrl = EXTERNAL_URL; port = u.port;
+    const secure = u.protocol === 'wss:' || u.protocol === 'https:';
+    base = `${secure ? 'https' : 'http'}://${u.hostname}${u.port ? ':' + u.port : ''}`; wsUrl = EXTERNAL_URL; port = u.port || (secure ? 443 : 80);
   } else {
     port = await freePort();
     base = `http://127.0.0.1:${port}`; wsUrl = `ws://127.0.0.1:${port}`;
