@@ -6,6 +6,9 @@ const CLASSES = [
   { id: 'breacher', name: 'BREACHER', weapon: 'Pump Shotgun', role: 'Door-clearing room sweeper', stats: { DMG: 92, RNG: 22, ROF: 28, MOB: 58 } },
   { id: 'sidearm', name: 'SIDEARM', weapon: 'Sidearm Pistol', role: 'Fast backup, never caught empty', stats: { DMG: 70, RNG: 45, ROF: 65, MOB: 95 } },
 ];
+// Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
+const TINT_PALETTE = [0x5a6b4a, 0xe05545, 0x3f8fe0, 0x51b06a, 0xe0a93f, 0x9a6ae0, 0x3fc9b8, 0xd96aa8];
+const TINT_NAMES = ['Default', 'Ember', 'Azure', 'Verdant', 'Solar', 'Violet', 'Lagoon', 'Magenta'];
 const DEFAULT_MAPS = [
   { id: 'neonside', name: 'NEONSIDE' },
   { id: 'duneworks', name: 'DUNEWORKS' },
@@ -45,6 +48,12 @@ const CSS = `
 .kl-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#22d3ee,#f0f)}
 .kl-stat span{width:22px;text-align:right;color:#eaf7ff}
 .kl-chips,.kl-seg{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.kl-swatches{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.kl-swatch{width:34px;height:34px;border-radius:50%;cursor:pointer;border:2px solid rgba(255,255,255,.25);transition:transform .12s,border-color .12s,box-shadow .12s;outline:none;padding:0}
+.kl-swatch:hover{transform:scale(1.12)}
+.kl-swatch.kl-selected{border-color:#fff;box-shadow:0 0 0 2px rgba(34,211,238,.7),0 0 18px rgba(34,211,238,.5)}
+.kl-swatch:focus-visible{box-shadow:0 0 0 2px #f0f}
+.kl-tdot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px;border:1px solid rgba(255,255,255,.5);vertical-align:-1px}
 .kl-chip,.kl-seg-btn{padding:8px 16px;font-size:12px;font-weight:800;letter-spacing:.1em;color:#cfeef8;cursor:pointer;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.16);border-radius:99px;transition:all .12s}
 .kl-chip.kl-selected,.kl-seg-btn.kl-selected{background:linear-gradient(90deg,#0891b2,#c026d3);border-color:transparent;color:#fff;box-shadow:0 0 16px rgba(34,211,238,.45)}
 .kl-settings{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;margin-top:4px}
@@ -117,7 +126,7 @@ let liveCount = 0;
 function defaultConfig(options) {
   const maps = (options && Array.isArray(options.maps) && options.maps.length) ? options.maps : DEFAULT_MAPS;
   let savedToken = null; try { savedToken = (typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.token') : null); } catch (_) {}
-  return { playerName: 'Player', classId: 'rifleman', mapId: maps[0].id, mode: 'ffa', token: savedToken, settings: { sens: 1.0, fov: 100, volume: 80, quality: 'HIGH' } };
+  return { playerName: 'Player', classId: 'rifleman', mapId: maps[0].id, mode: 'ffa', tint: 0, token: savedToken, settings: { sens: 1.0, fov: 100, volume: 80, quality: 'HIGH' } };
 }
 function makeStub(options) {
   const noop = () => {};
@@ -138,7 +147,8 @@ export function createUI(root, onPlay, options = {}) {
   }
   root.classList.add('kl-root');
   const maps = (Array.isArray(options.maps) && options.maps.length) ? options.maps : DEFAULT_MAPS;
-  let selectedClass = 'rifleman', selectedMap = maps[0].id, mode = 'ffa';
+  let selectedClass = 'rifleman', selectedMap = maps[0].id, mode = 'ffa', selectedTint = 0;
+  try { const ti = Number((typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.tint') : null)); if (Number.isInteger(ti) && ti >= 0 && ti < TINT_PALETTE.length) selectedTint = ti; } catch (_) {}
   let destroyed = false, hudVisible = false, sbVisible = false;
   let lastPlayers = null, teamMode = null, selfName = '', dmg = 0, lowAlpha = 0, maxHealth = 100;
   let lastT = Date.now(), annTimer = null, annKey = '', hmTimer = null, respawnVal = null;
@@ -150,6 +160,7 @@ export function createUI(root, onPlay, options = {}) {
     <div class="kl-name-row"><input class="kl-name" maxlength="16" value="Player" aria-label="Player name" /></div>
     <div class="kl-auth-row"><input class="kl-pass" type="password" maxlength="72" placeholder="Password (optional)" aria-label="Password" autocomplete="current-password" /><button type="button" class="kl-auth-btn" data-auth="login">SIGN IN</button><button type="button" class="kl-auth-btn" data-auth="register">REGISTER</button><span class="kl-auth-status" aria-live="polite"></span></div>
     <div class="kl-sec">Class</div><div class="kl-cards" role="radiogroup" aria-label="Class"></div>
+    <div class="kl-sec">Loadout Tint</div><div class="kl-swatches" role="radiogroup" aria-label="Soldier tint"></div>
     <div class="kl-sec">Map</div><div class="kl-chips" role="radiogroup" aria-label="Map"></div>
     <div class="kl-sec">Mode</div><div class="kl-seg" role="group" aria-label="Mode">
       <button type="button" class="kl-seg-btn kl-selected" data-mode="ffa" aria-pressed="true">FFA</button>
@@ -184,6 +195,7 @@ export function createUI(root, onPlay, options = {}) {
   const nameInput = q('.kl-name', lobby);
   const cardsEl = q('.kl-cards', lobby);
   const chipsEl = q('.kl-chips', lobby);
+  const tintEl = q('.kl-swatches', lobby);
 
   function renderCards() {
     cardsEl.innerHTML = CLASSES.map((c) => {
@@ -201,7 +213,21 @@ export function createUI(root, onPlay, options = {}) {
     chipsEl.innerHTML = maps.map((m) => { const sel = m.id === selectedMap; return `<button type="button" role="radio" aria-checked="${sel}" class="kl-chip${sel ? ' kl-selected' : ''}" data-id="${esc(m.id)}">${esc(m.name)}</button>`; }).join('');
     chipsEl.querySelectorAll('.kl-chip').forEach((chip) => chip.addEventListener('click', () => { selectedMap = chip.dataset.id; renderChips(); }));
   }
-  renderCards(); renderChips();
+  function tintHex(t) { const i = (typeof t === 'number' && Number.isInteger(t) && t >= 0 && t < TINT_PALETTE.length) ? t : 0; return '#' + TINT_PALETTE[i].toString(16).padStart(6, '0'); }
+  function renderTint() {
+    if (!tintEl) return;
+    tintEl.innerHTML = TINT_PALETTE.map((c, i) => {
+      const sel = i === selectedTint;
+      const nm = esc(TINT_NAMES[i] || ('Tint ' + i));
+      return `<button type="button" role="radio" aria-checked="${sel}" aria-label="${nm}" title="${nm}" class="kl-swatch${sel ? ' kl-selected' : ''}" data-tint="${i}" style="background:${tintHex(i)}"></button>`;
+    }).join('');
+    tintEl.querySelectorAll('.kl-swatch').forEach((sw) => sw.addEventListener('click', () => {
+      selectedTint = Number(sw.dataset.tint) || 0;
+      try { if (typeof localStorage !== 'undefined') localStorage.setItem('klunker.tint', String(selectedTint)); } catch (_) {}
+      renderTint();
+    }));
+  }
+  renderCards(); renderChips(); renderTint();
 
   const sensEl = q('.kl-sens', lobby), fovEl = q('.kl-fov', lobby), volEl = q('.kl-vol', lobby), qualEl = q('.kl-quality', lobby);
   sensEl.addEventListener('input', () => q('.kl-sens-val', lobby).textContent = Number(sensEl.value).toFixed(1));
@@ -216,7 +242,7 @@ export function createUI(root, onPlay, options = {}) {
     let tok = null; try { tok = (typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.token') : null); } catch (_) {}
     return {
       playerName: ((nameInput && nameInput.value || '').trim() || 'Player').slice(0, 16),
-      classId: selectedClass, mapId: selectedMap, mode, token: tok,
+      classId: selectedClass, mapId: selectedMap, mode, tint: selectedTint, token: tok,
       settings: { sens: Number(sensEl.value), fov: Number(fovEl.value), volume: Number(volEl.value), quality: qualEl.value },
     };
   }
@@ -285,7 +311,7 @@ export function createUI(root, onPlay, options = {}) {
   }
   function sbRow(p) {
     const self = p.isSelf || (selfName && p.name === selfName);
-    return `<div class="kl-sb-row${self ? ' kl-self' : ''}"><span>${esc(p.name)}</span><span>${p.score != null ? p.score : (p.kills != null ? p.kills : 0)}</span><span>${p.deaths != null ? p.deaths : 0}</span><span>${p.ping != null ? Math.round(p.ping) : ''}</span></div>`;
+    return `<div class="kl-sb-row${self ? ' kl-self' : ''}"><span><i class="kl-tdot" style="background:${tintHex(p.tint)}"></i>${esc(p.name)}</span><span>${p.score != null ? p.score : (p.kills != null ? p.kills : 0)}</span><span>${p.deaths != null ? p.deaths : 0}</span><span>${p.ping != null ? Math.round(p.ping) : ''}</span></div>`;
   }
   function renderScoreboard() {
     if (!sbEl) return;
@@ -327,7 +353,7 @@ export function createUI(root, onPlay, options = {}) {
     (mm.dots || []).forEach((d) => {
       const x = clamp(((d.x - minX) / rx) * W, 0, W), y = clamp(((d.z - minZ) / rz) * H, 0, H);
       const t = normTeam(d.team);
-      const col = d.self ? '#ffffff' : t === 0 ? '#22d3ee' : t === 1 ? '#f0f' : '#fbbf24';
+      const col = d.self ? '#ffffff' : t === 0 ? '#22d3ee' : t === 1 ? '#f0f' : (d.tint != null ? tintHex(d.tint) : '#fbbf24'); // team modes keep team colour; FFA dots show the player's tint
       if (d.self && d.yaw != null) {
         ctx.fillStyle = 'rgba(255,255,255,.22)';
         ctx.beginPath(); ctx.moveTo(x, y);
