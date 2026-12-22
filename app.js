@@ -12,6 +12,10 @@ import { createBot, botTick } from './bots.js';
 const UI2SIM = { rifleman:'assault', sniper:'scout', smgrunner:'smg', breacher:'breacher', sidearm:'duelist' };
 const BOT_NAMES = ['Vex','Nova','Onyx','Rogue','Hex','Sable','Quill','Drift','Koda','Rune','Ash','Pulse'];
 const BOT_COLORS = [0xe05545,0x3f8fe0,0x51b06a,0xe0a93f,0x9a6ae0,0x3fc9b8,0xd96aa8,0x7d8aa0];
+// Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
+const TINT_PALETTE = [0x5a6b4a, 0xe05545, 0x3f8fe0, 0x51b06a, 0xe0a93f, 0x9a6ae0, 0x3fc9b8, 0xd96aa8];
+const sanitizeTint=(v)=>(typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<TINT_PALETTE.length)?v:0;
+const tintColor=(t)=>TINT_PALETTE[sanitizeTint(t)];
 const WEAPON_VIEW = { sniper:'sniper', rifle:'rifle', smg:'smg', shotgun:'shotgun', lmg:'rifle', pistol:'pistol' };
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const $=id=>document.getElementById(id);
@@ -33,7 +37,7 @@ let footAcc=0, wasGrounded=false, lastJump=false;
 const QS=new URLSearchParams(location.search);
 
 // ---- online state ----
-let online=false, ws=null, myId=null, myTeam=null, seq=0, lastSnapTick=0, lastSnapAt=0, lastDom=null;
+let online=false, ws=null, myId=null, myTeam=null, myTint=0, seq=0, lastSnapTick=0, lastSnapAt=0, lastDom=null;
 let remotes=new Map(); // id -> {name,cls,bot,weapon,hp,maxHp,alive,crouch,reloading,kills,deaths,samples:[{t,x,y,z,yaw,pitch}]}
 let ammoDisplay=null, deathAt=0, lastVisualShot=-9, reloadEdge=false, cfgRef=null;
 let wsReady=false, welcomed=false;
@@ -63,7 +67,7 @@ function colorFor(id,name){
   let h=0; const s=String(name||id); for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))>>>0;
   return BOT_COLORS[h%8];
 }
-function kin(p){ return { id:p.id, name:p.name, kills:(stats.get(p.id)||{}).kills||0, deaths:(stats.get(p.id)||{}).deaths||0, score:(stats.get(p.id)||{}).kills||0, ping:0, team:p.team, isSelf:p.id==='me' }; }
+function kin(p){ return { id:p.id, name:p.name, kills:(stats.get(p.id)||{}).kills||0, deaths:(stats.get(p.id)||{}).deaths||0, score:(stats.get(p.id)||{}).kills||0, ping:0, team:p.team, tint:sanitizeTint(p.tint), isSelf:p.id==='me' }; }
 function bump(id,field){ const s=stats.get(id)||{kills:0,deaths:0}; s[field]++; stats.set(id,s); }
 
 function loadMap(id){
@@ -104,7 +108,7 @@ function startOffline(cfg,note){
     const cls=['assault','scout','smg','breacher','support','duelist'][i%6];
     const sp=spots[(i+1)%spots.length]||map.spawns[i%map.spawns.length];
     const bot=createBot({id:'b'+i,name:BOT_NAMES[i%12],cls,spawn:sp,waypoints:map.waypoints,difficulty:i%3?'normal':'easy',seed:1234+i*77});
-    bot.color=BOT_COLORS[i%8];
+    bot.color=BOT_COLORS[i%8]; bot.tint=i%TINT_PALETTE.length; bot.player.tint=bot.tint; // offline bots: deterministic round-robin tints
     bots.push(bot); players.push(bot.player); stats.set(bot.player.id,{kills:0,deaths:0});
   }
   stats.set('me',{kills:0,deaths:0});
@@ -115,7 +119,7 @@ function startOffline(cfg,note){
 function start(cfg){
   cfgRef=cfg;
   loadMap(cfg.mapId);
-  simT=0; respawnAt=0; seq=0; myId=null; myTeam=null; lastDom=null; welcomed=false; wsReady=false; remotes.clear(); stats=new Map();
+  simT=0; respawnAt=0; seq=0; myId=null; myTeam=null; myTint=sanitizeTint(cfg.tint); lastDom=null; welcomed=false; wsReady=false; remotes.clear(); stats=new Map();
   playing=true;
   onPlaySettings(cfg.settings);
   if(ui) ui.showHUD();
@@ -132,11 +136,11 @@ function connectOnline(cfg){
   const simCls=UI2SIM[cfg.classId]||'assault';
   const fallback=setTimeout(()=>{ if(!welcomed&&playing){ try{ws&&ws.close();}catch(_){} startOffline(cfg,'server unreachable'); } },4000);
   try{ ws=new WebSocket(serverUrl()); }catch(e){ clearTimeout(fallback); startOffline(cfg,'server unavailable'); return; }
-  ws.onopen=()=>{ wsReady=true; let tok=cfg.token||null; try{ tok=tok||localStorage.getItem('klunker.token'); }catch(_){} const joinMsg={t:'join',name:cfg.playerName||'Player',cls:simCls,map:cfg.mapId,mode:cfg.mode||'ffa'}; if(tok) joinMsg.token=tok; ws.send(JSON.stringify(joinMsg)); };
+  ws.onopen=()=>{ wsReady=true; let tok=cfg.token||null; try{ tok=tok||localStorage.getItem('klunker.token'); }catch(_){} const joinMsg={t:'join',name:cfg.playerName||'Player',cls:simCls,map:cfg.mapId,mode:cfg.mode||'ffa',tint:sanitizeTint(cfg.tint)}; if(tok) joinMsg.token=tok; ws.send(JSON.stringify(joinMsg)); };
   ws.onmessage=(ev)=>{
     let m; try{m=JSON.parse(ev.data);}catch(_){return;}
     if(m.t==='welcome'){
-      welcomed=true; clearTimeout(fallback); online=true; myId=m.id; myTeam=m.team??null; lastDom=m.dom??null; if(me) me.team=myTeam;
+      welcomed=true; clearTimeout(fallback); online=true; myId=m.id; myTeam=m.team??null; myTint=sanitizeTint(m.tint); lastDom=m.dom??null; if(me){ me.team=myTeam; me.tint=myTint; }
       if(m.spawn){ me.pos={x:m.spawn.x,y:m.spawn.y,z:m.spawn.z}; me.vel={x:0,y:0,z:0}; }
       if(typeof m.spawn?.yaw==='number'){ yaw=m.spawn.yaw+Math.PI; me.yaw=yaw; }
       if(m.career) career=m.career; if(m.auth&&m.auth.name) authName=m.auth.name;
@@ -163,7 +167,7 @@ function upsertRemote(rp,seed){
   if(rp.id===myId) return;
   let r=remotes.get(rp.id);
   if(!r){ r={id:rp.id,name:rp.name,cls:rp.cls,bot:rp.bot,team:null,samples:[]}; remotes.set(rp.id,r); }
-  r.name=rp.name; r.cls=rp.cls; r.bot=rp.bot; r.team=rp.team??null; r.weapon=rp.weapon; r.hp=rp.hp; r.maxHp=rp.maxHp;
+  r.name=rp.name; r.cls=rp.cls; r.bot=rp.bot; r.team=rp.team??null; r.tint=sanitizeTint(rp.tint); r.weapon=rp.weapon; r.hp=rp.hp; r.maxHp=rp.maxHp;
   r.alive=rp.alive; r.crouch=rp.crouch; r.reloading=rp.reloading; r.kills=rp.kills; r.deaths=rp.deaths;
   r.samples.push({t:performance.now(),x:rp.x,y:rp.y,z:rp.z,yaw:rp.yaw,pitch:rp.pitch});
   if(r.samples.length>24) r.samples.splice(0,r.samples.length-24);
@@ -181,7 +185,7 @@ function onSnap(m){
       if(d>2.0){ me.pos={x:rp.x,y:rp.y,z:rp.z}; me.vel={x:0,y:0,z:0}; }
       else if(d>0.25){ me.pos.x+=dx*0.35; me.pos.y+=dy*0.35; me.pos.z+=dz*0.35; }
       const wasAlive=me.alive;
-      myTeam=rp.team??myTeam; me.team=myTeam; me.hp=rp.hp; me.maxHp=rp.maxHp||me.maxHp; me.alive=!!rp.alive; me.reloading=!!rp.reloading;
+      myTeam=rp.team??myTeam; me.team=myTeam; myTint=sanitizeTint(rp.tint); me.tint=myTint; me.hp=rp.hp; me.maxHp=rp.maxHp||me.maxHp; me.alive=!!rp.alive; me.reloading=!!rp.reloading;
       me.crouched=!!rp.crouch;
       if(me.weaponId&&rp.weapon&&rp.weapon!==me.weaponId){ /* class fixed at join; ignore */ }
       ammoDisplay=rp.ammo;
@@ -215,7 +219,7 @@ function sendInput(inp){
 }
 
 ui=createUI($('ui'),cfg=>{ start(cfg); },{maps:MAPS.map(m=>({id:m.id,name:m.name})),onAuth:klunkerAuth});
-window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get dom(){return lastDom;},get career(){return career;},get authName(){return authName;}};
+window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get dom(){return lastDom;},get career(){return career;},get authName(){return authName;},get myTint(){return myTint;}};
 
 document.addEventListener('keydown',e=>{ keys[e.code]=true; if(e.code==='KeyR') reloadEdge=true; });
 document.addEventListener('keyup',e=>{ keys[e.code]=false; });
@@ -351,13 +355,13 @@ function frame(){
     for(const r of remotes.values()){
       if(!r.alive) continue;
       const q=remoteInterp(r,now); if(!q) continue;
-      ps.push({x:q.x,y:q.y,z:q.z,yaw:q.yaw,pitch:q.pitch,color:colorFor(r.id,r.name),weapon:WEAPON_VIEW[r.weapon]||'rifle',crouch:!!r.crouch,alive:true,reload:r.reloading?0.5:0});
+      ps.push({x:q.x,y:q.y,z:q.z,yaw:q.yaw,pitch:q.pitch,color:tintColor(r.tint),weapon:WEAPON_VIEW[r.weapon]||'rifle',crouch:!!r.crouch,alive:true,reload:r.reloading?0.5:0}); // KGL paints the whole soldier body from this one per-player color — tint index just selects it
     }
   } else {
     for(const p of players){
       if(p.id==='me') continue;
       const bot=bots.find(b=>b.id===p.id);
-      ps.push({x:p.pos.x,y:p.pos.y,z:p.pos.z,yaw:p.yaw,pitch:p.pitch||0,color:(bot&&bot.color)||0xdd6644,weapon:WEAPON_VIEW[p.weaponId]||'rifle',crouch:!!p.crouched,alive:p.alive,reload:p.reloading?0.5:0});
+      ps.push({x:p.pos.x,y:p.pos.y,z:p.pos.z,yaw:p.yaw,pitch:p.pitch||0,color:tintColor(p.tint),weapon:WEAPON_VIEW[p.weaponId]||'rifle',crouch:!!p.crouched,alive:p.alive,reload:p.reloading?0.5:0});
     }
   }
   kgl.render({camera:{x:eye.x,y:eye.y+bob,z:eye.z,yaw,pitch,fov:fovRad},boxes:kglBoxes,boxesRef,tracers,particles,players:ps,sky:{sunYaw:-0.7}});
@@ -365,14 +369,14 @@ function frame(){
     const spread=me.ads?0.12:clamp((me.bloomDeg||0)/2+Math.hypot(me.vel.x,me.vel.z)/28,0,1);
     let scoreRows, dots;
     if(online){
-      scoreRows=[{name:me.name,kills:(stats.get('me')||{}).kills||0,deaths:(stats.get('me')||{}).deaths||0,score:(stats.get('me')||{}).kills||0,ping:0,team:myTeam,isSelf:true}];
-      for(const r of remotes.values()) scoreRows.push({name:r.name,kills:r.kills||0,deaths:r.deaths||0,score:r.kills||0,ping:0,team:r.team??null,isSelf:false});
+      scoreRows=[{name:me.name,kills:(stats.get('me')||{}).kills||0,deaths:(stats.get('me')||{}).deaths||0,score:(stats.get('me')||{}).kills||0,ping:0,team:myTeam,tint:myTint,isSelf:true}];
+      for(const r of remotes.values()) scoreRows.push({name:r.name,kills:r.kills||0,deaths:r.deaths||0,score:r.kills||0,ping:0,team:r.team??null,tint:sanitizeTint(r.tint),isSelf:false});
       scoreRows.sort((a,b)=>b.kills-a.kills);
-      dots=remotes.size?[...remotes.values()].filter(r=>r.alive).map(r=>{ const q=remoteInterp(r,performance.now()); return q?{x:q.x,z:q.z,team:r.team??null,self:false,yaw:q.yaw}:null; }).filter(Boolean):[];
-      dots.push({x:me.pos.x,z:me.pos.z,team:myTeam,self:true,yaw});
+      dots=remotes.size?[...remotes.values()].filter(r=>r.alive).map(r=>{ const q=remoteInterp(r,performance.now()); return q?{x:q.x,z:q.z,team:r.team??null,tint:sanitizeTint(r.tint),self:false,yaw:q.yaw}:null; }).filter(Boolean):[];
+      dots.push({x:me.pos.x,z:me.pos.z,team:myTeam,tint:myTint,self:true,yaw});
     } else {
       scoreRows=players.map(kin).sort((a,b)=>b.kills-a.kills);
-      dots=players.filter(p=>p.alive).map(p=>({x:p.pos.x,z:p.pos.z,team:p.team,self:p.id==='me',yaw:p.id==='me'?yaw:p.yaw}));
+      dots=players.filter(p=>p.alive).map(p=>({x:p.pos.x,z:p.pos.z,team:p.team,tint:sanitizeTint(p.tint),self:p.id==='me',yaw:p.id==='me'?yaw:p.yaw}));
     }
     const w=SIM_WEAPONS[me.weaponId];
     ui.update({health:Math.ceil(me.hp),maxHealth:me.maxHp,ammo:online?(ammoDisplay??me.ammoInMag):me.ammoInMag,reserve:w?w.reserveAmmo:0,reloading:me.reloading,weaponName:(me.weapon?me.weapon.name:me.weaponId),spread,alive:me.alive,respawnIn:me.alive?null:Math.max(0,3-(simT-deathAt)),
