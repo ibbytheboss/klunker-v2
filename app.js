@@ -9,7 +9,7 @@ import { createAudio } from './audio.js';
 import { createPlayer, respawnPlayer, stepPlayer, tryShoot, applyHitEvents, eyePos, getAimDir, raycastWorld, sensFactor, WEAPONS as SIM_WEAPONS } from './sim.js';
 import { createBot, botTick } from './bots.js';
 
-const UI2SIM = { rifleman:'assault', sniper:'scout', smgrunner:'smg', breacher:'breacher', sidearm:'duelist' };
+const UI2SIM = { rifleman:'assault', sniper:'scout', smgrunner:'smg', breacher:'breacher', sidearm:'duelist', support:'support', warden:'warden' };
 const BOT_NAMES = ['Vex','Nova','Onyx','Rogue','Hex','Sable','Quill','Drift','Koda','Rune','Ash','Pulse'];
 const BOT_COLORS = [0xe05545,0x3f8fe0,0x51b06a,0xe0a93f,0x9a6ae0,0x3fc9b8,0xd96aa8,0x7d8aa0];
 // Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
@@ -40,6 +40,7 @@ const QS=new URLSearchParams(location.search);
 let online=false, ws=null, myId=null, myTeam=null, myTint=0, seq=0, lastSnapTick=0, lastSnapAt=0, lastDom=null, lastHp=null, lastCtf=null;
 let remotes=new Map(); // id -> {name,cls,bot,weapon,hp,maxHp,alive,crouch,reloading,kills,deaths,samples:[{t,x,y,z,yaw,pitch}]}
 let ammoDisplay=null, deathAt=0, lastVisualShot=-9, reloadEdge=false, cfgRef=null;
+let visBurstLeft=0, visBurstNextAt=-9, visBurstLatch=false; // online burst tracer cadence (burst weapons only)
 let wsReady=false, welcomed=false;
 let career=null, authName=null;
 
@@ -105,7 +106,7 @@ function startOffline(cfg,note){
   players.push(me);
   const spots=map.spawns.slice().sort(()=>0.5-Math.random());
   for(let i=0;i<7;i++){
-    const cls=['assault','scout','smg','breacher','support','duelist'][i%6];
+    const cls=['assault','scout','smg','breacher','support','duelist','warden'][i%7];
     const sp=spots[(i+1)%spots.length]||map.spawns[i%map.spawns.length];
     const bot=createBot({id:'b'+i,name:BOT_NAMES[i%12],cls,spawn:sp,waypoints:map.waypoints,difficulty:i%3?'normal':'easy',seed:1234+i*77});
     bot.color=BOT_COLORS[i%8]; bot.tint=i%TINT_PALETTE.length; bot.player.tint=bot.tint; // offline bots: deterministic round-robin tints
@@ -321,8 +322,22 @@ function stepGame(dt){
       sendInput(inp);
       // cosmetic tracer at weapon cadence, resolved against walls only
       const w=SIM_WEAPONS[me.weaponId]; const cyc=w?60/w.rpm:0.1;
-      if(inp.fire&&simT-lastVisualShot>=cyc){
-        lastVisualShot=simT;
+      let visFire=false;
+      if(w&&w.mode==='burst'){
+        // Burst weapons fire burstCount pellets per press in the sim; mirror
+        // that cadence here (online prediction never calls tryShoot) so the
+        // tracer/audio do not machine-gun while the trigger is held.
+        if(!inp.fire){ visBurstLatch=false; visBurstLeft=0; visBurstNextAt=-9; }
+        else if(visBurstLeft>0&&simT>=visBurstNextAt) visFire=true;
+        else if(visBurstLeft<=0&&!visBurstLatch&&simT-lastVisualShot>=cyc){ visFire=true; visBurstLeft=w.burstCount||3; }
+        if(visFire){
+          visBurstLeft-=1; visBurstNextAt=simT+(w.burstIntervalSec||0.083); lastVisualShot=simT;
+          if(visBurstLeft<=0) visBurstLatch=true;
+        }
+      } else if(inp.fire&&simT-lastVisualShot>=cyc){
+        visFire=true; lastVisualShot=simT;
+      }
+      if(visFire){
         const eye=eyePos(me), dir=getAimDir(me);
         const wall=raycastWorld(eye,dir,colliders,w?w.maxRange:120);
         const pt=wall?wall.point:{x:eye.x+dir.x*(w?w.maxRange:120),y:eye.y+dir.y*(w?w.maxRange:120),z:eye.z+dir.z*(w?w.maxRange:120)};
