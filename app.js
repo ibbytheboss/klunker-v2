@@ -37,7 +37,7 @@ let footAcc=0, wasGrounded=false, lastJump=false;
 const QS=new URLSearchParams(location.search);
 
 // ---- online state ----
-let online=false, ws=null, myId=null, myTeam=null, myTint=0, seq=0, lastSnapTick=0, lastSnapAt=0, lastDom=null, lastHp=null;
+let online=false, ws=null, myId=null, myTeam=null, myTint=0, seq=0, lastSnapTick=0, lastSnapAt=0, lastDom=null, lastHp=null, lastCtf=null;
 let remotes=new Map(); // id -> {name,cls,bot,weapon,hp,maxHp,alive,crouch,reloading,kills,deaths,samples:[{t,x,y,z,yaw,pitch}]}
 let ammoDisplay=null, deathAt=0, lastVisualShot=-9, reloadEdge=false, cfgRef=null;
 let wsReady=false, welcomed=false;
@@ -119,7 +119,7 @@ function startOffline(cfg,note){
 function start(cfg){
   cfgRef=cfg;
   loadMap(cfg.mapId);
-  simT=0; respawnAt=0; seq=0; myId=null; myTeam=null; myTint=sanitizeTint(cfg.tint); lastDom=null; lastHp=null; welcomed=false; wsReady=false; remotes.clear(); stats=new Map();
+  simT=0; respawnAt=0; seq=0; myId=null; myTeam=null; myTint=sanitizeTint(cfg.tint); lastDom=null; lastHp=null; lastCtf=null; welcomed=false; wsReady=false; remotes.clear(); stats=new Map();
   playing=true;
   onPlaySettings(cfg.settings);
   if(ui) ui.showHUD();
@@ -140,7 +140,7 @@ function connectOnline(cfg){
   ws.onmessage=(ev)=>{
     let m; try{m=JSON.parse(ev.data);}catch(_){return;}
     if(m.t==='welcome'){
-      welcomed=true; clearTimeout(fallback); online=true; myId=m.id; myTeam=m.team??null; myTint=sanitizeTint(m.tint); lastDom=m.dom??null; lastHp=m.hp??null; if(me){ me.team=myTeam; me.tint=myTint; }
+      welcomed=true; clearTimeout(fallback); online=true; myId=m.id; myTeam=m.team??null; myTint=sanitizeTint(m.tint); lastDom=m.dom??null; lastHp=m.hp??null; lastCtf=m.ctf??null; if(me){ me.team=myTeam; me.tint=myTint; }
       if(m.spawn){ me.pos={x:m.spawn.x,y:m.spawn.y,z:m.spawn.z}; me.vel={x:0,y:0,z:0}; }
       if(typeof m.spawn?.yaw==='number'){ yaw=m.spawn.yaw+Math.PI; me.yaw=yaw; }
       if(m.career) career=m.career; if(m.auth&&m.auth.name) authName=m.auth.name;
@@ -176,6 +176,7 @@ function upsertRemote(rp,seed){
 function onSnap(m){
   lastDom=('dom' in m)?(m.dom??null):lastDom;
   lastHp=('hp' in m)?(m.hp??null):lastHp;
+  lastCtf=('ctf' in m)?(m.ctf??null):lastCtf;
   lastSnapTick=m.tick||lastSnapTick; lastSnapAt=performance.now();
   const list=Array.isArray(m.players)?m.players:[];
   for(const rp of list){
@@ -210,6 +211,12 @@ function onEvent(m){
     if(career && myTeam && myTeam===m.winner){ career.wins=(career.wins||0)+1; if(typeof career.xp==='number'&&Number.isFinite(career.xp)){ career.xp=Math.max(0,Math.floor(career.xp))+100; career.level=1+Math.floor(career.xp/100); } } // mirror server credit (server /login stays authoritative)
     lastDom=lastDom||{mode:'domination',zones:[],scores:m.scores||{red:0,blue:0},winner:m.winner};
     if(ui) ui.update({announcement:{text:(m.winner||'').toUpperCase()+' WINS',sub:'domination '+Math.floor((m.scores||{}).red||0)+' - '+Math.floor((m.scores||{}).blue||0)}});
+  } else if(m.kind==='ctf_capture'){
+    if(ui) ui.update({announcement:{text:(m.team||'').toUpperCase()+' CAPTURED THE FLAG',sub:'ctf '+Math.floor((m.scores||{}).red||0)+' - '+Math.floor((m.scores||{}).blue||0)}});
+  } else if(m.kind==='ctf_win'){
+    if(career && myTeam && myTeam===m.winner){ career.wins=(career.wins||0)+1; if(typeof career.xp==='number'&&Number.isFinite(career.xp)){ career.xp=Math.max(0,Math.floor(career.xp))+100; career.level=1+Math.floor(career.xp/100); } } // mirror server credit (server /login stays authoritative)
+    lastCtf=lastCtf||{mode:'ctf',bases:{},flags:{},scores:m.scores||{red:0,blue:0},winner:m.winner};
+    if(ui) ui.update({announcement:{text:(m.winner||'').toUpperCase()+' WINS',sub:'ctf '+Math.floor((m.scores||{}).red||0)+' - '+Math.floor((m.scores||{}).blue||0)}});
   } else if(m.kind==='hardpoint_win'){
     if(career && myTeam && myTeam===m.winner){ career.wins=(career.wins||0)+1; if(typeof career.xp==='number'&&Number.isFinite(career.xp)){ career.xp=Math.max(0,Math.floor(career.xp))+100; career.level=1+Math.floor(career.xp/100); } } // mirror server credit (server /login stays authoritative)
     lastHp=lastHp||{mode:'hardpoint',zones:[],activeId:m.activeId??null,scores:m.scores||{red:0,blue:0},winner:m.winner,rotateInSec:0};
@@ -224,7 +231,7 @@ function sendInput(inp){
 }
 
 ui=createUI($('ui'),cfg=>{ start(cfg); },{maps:MAPS.map(m=>({id:m.id,name:m.name})),onAuth:klunkerAuth});
-window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get dom(){return lastDom;},get hp(){return lastHp;},get career(){return career;},get authName(){return authName;},get myTint(){return myTint;}};
+window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get dom(){return lastDom;},get hp(){return lastHp;},get ctf(){return lastCtf;},get career(){return career;},get authName(){return authName;},get myTint(){return myTint;}};
 
 document.addEventListener('keydown',e=>{ keys[e.code]=true; if(e.code==='KeyR') reloadEdge=true; });
 document.addEventListener('keyup',e=>{ keys[e.code]=false; });
@@ -377,15 +384,15 @@ function frame(){
       scoreRows=[{name:me.name,kills:(stats.get('me')||{}).kills||0,deaths:(stats.get('me')||{}).deaths||0,score:(stats.get('me')||{}).kills||0,ping:0,team:myTeam,tint:myTint,isSelf:true}];
       for(const r of remotes.values()) scoreRows.push({name:r.name,kills:r.kills||0,deaths:r.deaths||0,score:r.kills||0,ping:0,team:r.team??null,tint:sanitizeTint(r.tint),isSelf:false});
       scoreRows.sort((a,b)=>b.kills-a.kills);
-      dots=remotes.size?[...remotes.values()].filter(r=>r.alive).map(r=>{ const q=remoteInterp(r,performance.now()); return q?{x:q.x,z:q.z,team:r.team??null,tint:sanitizeTint(r.tint),self:false,yaw:q.yaw}:null; }).filter(Boolean):[];
-      dots.push({x:me.pos.x,z:me.pos.z,team:myTeam,tint:myTint,self:true,yaw});
+      dots=remotes.size?[...remotes.values()].filter(r=>r.alive).map(r=>{ const q=remoteInterp(r,performance.now()); return q?{id:r.id,x:q.x,z:q.z,team:r.team??null,tint:sanitizeTint(r.tint),self:false,yaw:q.yaw}:null; }).filter(Boolean):[];
+      dots.push({id:myId,x:me.pos.x,z:me.pos.z,team:myTeam,tint:myTint,self:true,yaw});
     } else {
       scoreRows=players.map(kin).sort((a,b)=>b.kills-a.kills);
-      dots=players.filter(p=>p.alive).map(p=>({x:p.pos.x,z:p.pos.z,team:p.team,tint:sanitizeTint(p.tint),self:p.id==='me',yaw:p.id==='me'?yaw:p.yaw}));
+      dots=players.filter(p=>p.alive).map(p=>({id:p.id,x:p.pos.x,z:p.pos.z,team:p.team,tint:sanitizeTint(p.tint),self:p.id==='me',yaw:p.id==='me'?yaw:p.yaw}));
     }
     const w=SIM_WEAPONS[me.weaponId];
     ui.update({health:Math.ceil(me.hp),maxHealth:me.maxHp,ammo:online?(ammoDisplay??me.ammoInMag):me.ammoInMag,reserve:w?w.reserveAmmo:0,reloading:me.reloading,weaponName:(me.weapon?me.weapon.name:me.weaponId),spread,alive:me.alive,respawnIn:me.alive?null:Math.max(0,3-(simT-deathAt)),
-      players:scoreRows,selfName:me.name,teamMode:lastHp?'hardpoint':(lastDom?'domination':(myTeam?'teams':null)),dom:lastDom,hp:lastHp,minimap:{bounds,dots,zones:lastHp?lastHp.zones:(lastDom?lastDom.zones:null)}});
+      players:scoreRows,selfName:me.name,myTeam,teamMode:lastCtf?'ctf':(lastHp?'hardpoint':(lastDom?'domination':(myTeam?'teams':null))),dom:lastDom,hp:lastHp,ctf:lastCtf,minimap:{bounds,dots,zones:lastHp?lastHp.zones:(lastDom?lastDom.zones:null),bases:lastCtf?lastCtf.bases:null,flags:lastCtf?lastCtf.flags:null}});
     if(me.alive) ui.setRespawn(null);
   }
 }
