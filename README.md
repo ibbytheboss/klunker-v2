@@ -26,8 +26,8 @@ previous run.
   (accel + friction + air control, bunny-hop, sprint-crouch slide,
   slide-jump, crouch-jump) at fixed 1/120 substeps; 7 classes (incl. Warden, a three-round burst rifle: one press fires exactly 3 pellets 83ms apart and latches until the trigger is released; Support/LMG is now lobby-pickable too); hitscan
   weapons with falloff/bloom/recoil/ADS/headshot x2; 300 ms lag-comp rewind.
-- **World** — 12 fresh maps (Neonside, DuneWorks, Foundry, Frosthollow,
-  Overpass, Canalworks, Breakwater, Skydeck, Redmesa, Quarry, Solar, Grain), each validated spawn↔spawn reachable (64/64
+- **World** — 15 fresh maps (Neonside, DuneWorks, Foundry, Frosthollow,
+  Overpass, Canalworks, Breakwater, Skydeck, Redmesa, Quarry, Solar, Grain, Bastion, Tidemark, Highfield), each validated spawn↔spawn reachable (64/64
   spawn pairs, connected waypoint graphs, stepped-stair climbs); glassy lobby/HUD with minimap, killfeed,
   scoreboard; fully procedural WebAudio gun/melee/UI sound (no assets); 8 player loadout tints chosen in the lobby (server-sanitized palette index, carried on every snap/scoreboard row).
 - **Server** (`server/`) — authoritative Node/`ws` server, rooms by
