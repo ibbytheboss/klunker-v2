@@ -33,7 +33,7 @@ let footAcc=0, wasGrounded=false, lastJump=false;
 const QS=new URLSearchParams(location.search);
 
 // ---- online state ----
-let online=false, ws=null, myId=null, myTeam=null, seq=0, lastSnapTick=0, lastSnapAt=0;
+let online=false, ws=null, myId=null, myTeam=null, seq=0, lastSnapTick=0, lastSnapAt=0, lastDom=null;
 let remotes=new Map(); // id -> {name,cls,bot,weapon,hp,maxHp,alive,crouch,reloading,kills,deaths,samples:[{t,x,y,z,yaw,pitch}]}
 let ammoDisplay=null, deathAt=0, lastVisualShot=-9, reloadEdge=false, cfgRef=null;
 let wsReady=false, welcomed=false;
@@ -115,7 +115,7 @@ function startOffline(cfg,note){
 function start(cfg){
   cfgRef=cfg;
   loadMap(cfg.mapId);
-  simT=0; respawnAt=0; seq=0; myId=null; myTeam=null; welcomed=false; wsReady=false; remotes.clear(); stats=new Map();
+  simT=0; respawnAt=0; seq=0; myId=null; myTeam=null; lastDom=null; welcomed=false; wsReady=false; remotes.clear(); stats=new Map();
   playing=true;
   onPlaySettings(cfg.settings);
   if(ui) ui.showHUD();
@@ -136,7 +136,7 @@ function connectOnline(cfg){
   ws.onmessage=(ev)=>{
     let m; try{m=JSON.parse(ev.data);}catch(_){return;}
     if(m.t==='welcome'){
-      welcomed=true; clearTimeout(fallback); online=true; myId=m.id; myTeam=m.team??null; if(me) me.team=myTeam;
+      welcomed=true; clearTimeout(fallback); online=true; myId=m.id; myTeam=m.team??null; lastDom=m.dom??null; if(me) me.team=myTeam;
       if(m.spawn){ me.pos={x:m.spawn.x,y:m.spawn.y,z:m.spawn.z}; me.vel={x:0,y:0,z:0}; }
       if(typeof m.spawn?.yaw==='number'){ yaw=m.spawn.yaw+Math.PI; me.yaw=yaw; }
       if(m.career) career=m.career; if(m.auth&&m.auth.name) authName=m.auth.name;
@@ -170,6 +170,7 @@ function upsertRemote(rp,seed){
   stats.set(rp.id,{kills:rp.kills||0,deaths:rp.deaths||0});
 }
 function onSnap(m){
+  lastDom=('dom' in m)?(m.dom??null):lastDom;
   lastSnapTick=m.tick||lastSnapTick; lastSnapAt=performance.now();
   const list=Array.isArray(m.players)?m.players:[];
   for(const rp of list){
@@ -200,6 +201,9 @@ function onEvent(m){
     ui.onKillfeed({killer:m.killerName,victim:m.victimName,weapon:m.weapon,headshot:!!m.head});
     if(m.killer===myId){ ui.showHitmarker('kill'); audio.playKill(); }
     if(m.victim===myId){ deathAt=simT; ui.setDamage(1); }
+  } else if(m.kind==='domination_win'){
+    lastDom=lastDom||{mode:'domination',zones:[],scores:m.scores||{red:0,blue:0},winner:m.winner};
+    if(ui) ui.update({announcement:{text:(m.winner||'').toUpperCase()+' WINS',sub:'domination '+Math.floor((m.scores||{}).red||0)+' - '+Math.floor((m.scores||{}).blue||0)}});
   } else if(m.kind==='spawn'){
     if(m.id===myId&&typeof m.x==='number'){ me.pos={x:m.x,y:m.y,z:m.z}; me.vel={x:0,y:0,z:0}; me.alive=true; ui.setRespawn(null); }
   }
@@ -210,7 +214,7 @@ function sendInput(inp){
 }
 
 ui=createUI($('ui'),cfg=>{ start(cfg); },{maps:MAPS.map(m=>({id:m.id,name:m.name})),onAuth:klunkerAuth});
-window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get career(){return career;},get authName(){return authName;}};
+window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get dom(){return lastDom;},get career(){return career;},get authName(){return authName;}};
 
 document.addEventListener('keydown',e=>{ keys[e.code]=true; if(e.code==='KeyR') reloadEdge=true; });
 document.addEventListener('keyup',e=>{ keys[e.code]=false; });
@@ -371,7 +375,7 @@ function frame(){
     }
     const w=SIM_WEAPONS[me.weaponId];
     ui.update({health:Math.ceil(me.hp),maxHealth:me.maxHp,ammo:online?(ammoDisplay??me.ammoInMag):me.ammoInMag,reserve:w?w.reserveAmmo:0,reloading:me.reloading,weaponName:(me.weapon?me.weapon.name:me.weaponId),spread,alive:me.alive,respawnIn:me.alive?null:Math.max(0,3-(simT-deathAt)),
-      players:scoreRows,selfName:me.name,teamMode:myTeam?'teams':null,minimap:{bounds,dots}});
+      players:scoreRows,selfName:me.name,teamMode:lastDom?'domination':(myTeam?'teams':null),dom:lastDom,minimap:{bounds,dots,zones:lastDom?lastDom.zones:null}});
     if(me.alive) ui.setRespawn(null);
   }
 }
