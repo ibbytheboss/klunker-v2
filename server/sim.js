@@ -47,6 +47,7 @@ export const CLASSES = {
   breacher: { name: 'Breacher', hp: 140, weapon: 'shotgun', runSpeed: 6.6, sprintSpeed: 7.8, crouchSpeed: 2.8, jumpVel: 7.1, airCapSpeed: 2.6, groundAccel: 11, airAccel: 9,  hardCap: 12.0, slideBoost: 1.2, slideFriction: 1.1, slideMinSpeed: 6.4 },
   support:  { name: 'Support',  hp: 110, weapon: 'lmg',     runSpeed: 6.7, sprintSpeed: 7.9, crouchSpeed: 2.8, jumpVel: 7.3, airCapSpeed: 2.6, groundAccel: 12, airAccel: 9,  hardCap: 12.2, slideBoost: 1.3, slideFriction: 1.0, slideMinSpeed: 6.5 },
   duelist:  { name: 'Duelist',  hp: 95,  weapon: 'pistol',  runSpeed: 7.6, sprintSpeed: 9.0, crouchSpeed: 3.4, jumpVel: 8.1, airCapSpeed: 3.0, groundAccel: 16, airAccel: 11, hardCap: 14.0, slideBoost: 1.9, slideFriction: 0.85, slideMinSpeed: 7.4 },
+  warden:   { name: 'Warden',   hp: 105, weapon: 'burstrifle', runSpeed: 7.1, sprintSpeed: 8.4, crouchSpeed: 3.0, jumpVel: 7.6, airCapSpeed: 2.9, groundAccel: 15, airAccel: 10, hardCap: 13.0, slideBoost: 1.6, slideFriction: 0.85, slideMinSpeed: 6.9 },
 };
 
 // Spread/recoil in DEGREES; times in ms fields follow the *Ms naming, sim `now` is seconds.
@@ -104,6 +105,15 @@ export const WEAPONS = {
     recoilPerShotDeg: 1.1, recoilCapDeg: 3.3, recoilTauSec: 0.16,
     adsFovDeg: 58, adsSensFactor: 0.68, adsSpreadMult: 0.7, moveSpreadMult: 1.6,
     sightTimeMs: 90, swapMs: 220,
+  },
+  burstrifle: {
+    id: 'burstrifle', name: 'Triad Burst Rifle', damage: 24, pellets: 1, mode: 'burst', burstCount: 3, burstIntervalSec: 0.083, rpm: 240,
+    magSize: 24, reserveAmmo: 120, reloadMs: 2400,
+    falloffStart: 14, falloffEnd: 42, falloffMinMult: 0.58, maxRange: 125,
+    spreadBaseDeg: 0.5, spreadMaxDeg: 2.0, bloomPerShotDeg: 0.3, spreadRecoveryDegPerSec: 2.1,
+    recoilPerShotDeg: 1.0, recoilCapDeg: 5.0, recoilTauSec: 0.2,
+    adsFovDeg: 48, adsSensFactor: 0.60, adsSpreadMult: 0.58, moveSpreadMult: 1.9,
+    sightTimeMs: 130, swapMs: 320,
   },
 };
 
@@ -167,6 +177,9 @@ export function createPlayer(spawn, cls, opts = {}) {
     ads: false,
     triggerHeld: false,
     _semiLatch: false,
+    _burstLatch: false,
+    _burstLeft: 0,
+    _burstNextAt: -Infinity,
     ammoInMag: weapon.magSize,
     reserveAmmo: weapon.reserveAmmo,
     reloading: false,
@@ -211,6 +224,9 @@ export function respawnPlayer(p, spawn) {
   p.ads = false;
   p.triggerHeld = false;
   p._semiLatch = false;
+  p._burstLatch = false;
+  p._burstLeft = 0;
+  p._burstNextAt = -Infinity;
   p._jumpBuffer = 0;
   p._jumpPrev = p._crouchPrev = p._sprintPrev = false;
   p.speed2d = 0;
@@ -384,7 +400,7 @@ function stepOnce(p, inp, h, colliders) {
   if (typeof inp.pitch === 'number') p.pitch = inp.pitch;
   p.ads = !!inp.ads && !p.sliding;
   p.triggerHeld = !!inp.fire;
-  if (!p.triggerHeld) p._semiLatch = false;
+  if (!p.triggerHeld) { p._semiLatch = false; p._burstLatch = false; p._burstLeft = 0; p._burstNextAt = -Infinity; }
 
   const sinY = Math.sin(p.yaw), cosY = Math.cos(p.yaw);
   const fwd = { x: -sinY, z: -cosY };
@@ -720,6 +736,13 @@ function rejected(p, reason) {
  * Rates: full-auto fires whenever the cycle elapsed; semi requires the
  * trigger to be released between shots (stepPlayer maintains p.triggerHeld
  * / the latch from input.fire; direct callers set p.triggerHeld themselves).
+ * Burst mode ('burst', burstrifle): one press fires burstCount single-
+ * pellet shots burstIntervalSec apart; the rpm cycle gates only the START
+ * of a burst, measured from the last pellet fired (lastShotAt), so pellets
+ * 2..n are never rpm-gated. Holding the trigger through a completed (or
+ * emptied/reloaded) burst latches until release, mirroring semi; releasing
+ * mid-burst cancels the remaining pellets. stepPlayer and these gates both
+ * clear the burst latch on release.
  * opts: { origin?, dir?, spreadOverrideDeg? } — origin sanity-rejected when
  * >0.5 m from the shooter's eye; spreadOverrideDeg is a test hook (0 draws).
  * Apply damage to the LIVE roster with applyHitEvents(livePlayers, events).
@@ -730,10 +753,26 @@ export function tryShoot(p, colliders, players, now, opts = {}) {
   finishReloadIfDue(p, now);
   const cycle = 60 / weapon.rpm;
 
-  if (p.reloading) return rejected(p, 'reloading');
-  if (now < p.lastShotAt + cycle) return rejected(p, 'cooldown');
+  const isBurst = weapon.mode === 'burst';
+  const burstInterval = isBurst ? (weapon.burstIntervalSec || 0.083) : 0;
+  if (p.reloading) {
+    if (isBurst && (p._burstLeft || 0) > 0) { p._burstLatch = true; p._burstLeft = 0; p._burstNextAt = -Infinity; }
+    return rejected(p, 'reloading');
+  }
+  if (!isBurst && now < p.lastShotAt + cycle) return rejected(p, 'cooldown');
   if (weapon.mode === 'semi' && !p.triggerHeld) p._semiLatch = false;
   if (weapon.mode === 'semi' && p._semiLatch) return rejected(p, 'trigger-held');
+  if (isBurst) {
+    if (!p.triggerHeld) { p._burstLatch = false; p._burstLeft = 0; p._burstNextAt = -Infinity; }
+    if ((p._burstLeft || 0) > 0) {
+      // Mid-burst pellet: triggerHeld is guaranteed here (release cleared
+      // _burstLeft above); only the burst interval gates this pellet.
+      if (now < (p._burstNextAt ?? -Infinity)) return rejected(p, 'cooldown');
+    } else {
+      if (p._burstLatch || !p.triggerHeld) return rejected(p, 'trigger-held');
+      if (now < p.lastShotAt + cycle) return rejected(p, 'cooldown');
+    }
+  }
   if (p.ammoInMag <= 0) {
     startReload(p, now); // auto-reload; host may cancelReload() to take over
     return rejected(p, 'empty');
@@ -841,6 +880,23 @@ export function tryShoot(p, colliders, players, now, opts = {}) {
   p.bloomDeg = Math.min(bloomCap, p.bloomDeg + weapon.bloomPerShotDeg);
   p.recoilPitchDeg = Math.min(weapon.recoilCapDeg, (p.recoilPitchDeg || 0) + weapon.recoilPerShotDeg);
   if (weapon.mode === 'semi') p._semiLatch = true;
+  if (isBurst) {
+    // Pellets still owed after this one: mid-burst shots count _burstLeft
+    // down; the first pellet of a fresh burst owes burstCount-1 more.
+    const left = (p._burstLeft || 0) > 0
+      ? Math.max(0, p._burstLeft - 1)
+      : Math.max(0, (weapon.burstCount || 1) - 1);
+    if (left > 0 && p.ammoInMag > 0) {
+      p._burstLeft = left;
+      p._burstNextAt = now + burstInterval;
+    } else {
+      // Burst complete, or the mag just emptied mid-burst: latch until
+      // the trigger is released (the empty path below also reloads).
+      p._burstLatch = true;
+      p._burstLeft = 0;
+      p._burstNextAt = -Infinity;
+    }
+  }
   if (p.ammoInMag === 0) startReload(p, now);
 
   return [{
