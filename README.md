@@ -5,8 +5,9 @@ previous run.
 
 ## Play
 - **Live:** https://ibbytheboss.github.io/klunker-v2/
-- Pick a class + map, choose **FFA** or **TEAMS** (red vs blue, balanced
-  teams, friendly fire off server-side), hit PLAY, click to lock the pointer.
+- Pick a class + map, choose **FFA**, **TEAMS** (red vs blue, balanced
+  teams, friendly fire off server-side) or **DOMINATION** (capture zones
+  A/B/C, first team to 100), hit PLAY, click to lock the pointer.
   WASD move · Space jump (bunny-hop!) · Shift sprint · Ctrl/C crouch +
   slide · mouse aim/fire · right mouse ADS · R reload · Tab scoreboard.
 - Authoritative online play with server bots filling the room. If the
@@ -32,11 +33,15 @@ previous run.
 - **Server** (`server/`) — authoritative Node/`ws` server, rooms by
   map+mode, 20 Hz tick, input-only clients (positions never trusted),
   server-resolved hitscan with lag rewind, bots to 8, cap 24/room,
-  `/health`, graceful SIGTERM. Two modes: **FFA** free-for-all and
+  `/health`, graceful SIGTERM. Three modes: **FFA** free-for-all,
   **TEAMS** (server-balanced red/blue including bots, friendly fire off
-  on both shot paths, team on every roster/snap/scoreboard row).
+  on both shot paths, team on every roster/snap/scoreboard row), and
+  **DOMINATION** (teams + 3 waypoint-snapped zones A/B/C, sole capture
+  in 1.5 s, contested regresses, 1 pt/sec per owned zone, first to 100
+  wins then scoring freezes; bots retarget zones).
   Bench: `cd server && npm i && node bench.mjs`.
-  Tests: `node auth-test.mjs`, `node team-test.mjs`, `node store-test.mjs`.
+  Tests: `node auth-test.mjs`, `node team-test.mjs`, `node store-test.mjs`,
+  `node domination-test.mjs`.
 - **Accounts** — optional `POST /register` + `POST /login` in the lobby
   (salted scrypt hashes only, deterministic HMAC session tokens that
   survive server restarts). Guests still play instantly with no
@@ -71,7 +76,8 @@ cd server && npm install --omit=dev && node server.mjs   # ws://127.0.0.1:8780
 This is a strong v1 that already beats Krunker on: instant load (no
 account wall), rendering sexiness per byte (6 draw calls, sunset/ACES/AO),
 and movement depth (bhop/slide). It does **not** yet claim overall
-superiority: basic accounts + career and FFA/TEAMS modes now exist, but
+superiority: basic accounts + career and FFA/TEAMS/DOMINATION modes now
+exist, but
 Krunker still wins on progression/skins depth, class + map/mode breadth,
 and player population, live storage is not yet switched onto a
 persistent external store (code + tests ready, env activation owed), and a
