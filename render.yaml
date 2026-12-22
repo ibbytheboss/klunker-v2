@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: klunker-v2-server
+    runtime: node
+    rootDir: server
+    buildCommand: npm install --omit=dev
+    startCommand: node server.mjs
+    healthCheckPath: /health
+    plan: free

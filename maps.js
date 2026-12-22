@@ -1,0 +1,538 @@
+// Klunker.io world data: three fresh, asymmetrical maps.
+// Contract: map = { id, name, spawns:[{x,y,z,yaw}], waypoints:[{x,y,z,links:[indices]}],
+//                   boxes:[{x,y,z,w,h,d,color,emissive?}] }
+// Boxes are MIN-CORNER anchored (x,y,z = minimum corner), Y up, sizes w(x) h(y) d(z).
+// Colors are 0xRRGGBB numbers. `emissive` (optional) is also a 0xRRGGBB glow color.
+// Spawn yaw convention: yaw = atan2(dx, dz) toward map center, forward = (sin(yaw), 0, cos(yaw)).
+// All climbable routes are stepped boxes (stairs), never jump gaps.
+
+function bx(list, x, y, z, w, h, d, color, emissive) {
+  const b = { x, y, z, w, h, d, color };
+  if (emissive !== undefined) b.emissive = emissive;
+  list.push(b);
+  return b;
+}
+
+// Perimeter walls (thickness 1) around [minX..maxX] x [minZ..maxZ].
+function perimeter(list, minX, maxX, minZ, maxZ, h, color) {
+  bx(list, minX, 0, minZ, maxX - minX, h, 1, color);
+  bx(list, minX, 0, maxZ - 1, maxX - minX, h, 1, color);
+  bx(list, minX, 0, minZ, 1, h, maxZ - minZ, color);
+  bx(list, maxX - 1, 0, minZ, 1, h, maxZ - minZ, color);
+}
+
+// Stepped stair: `count` treads ascending in `dir` along `axis`.
+// Tread i top = base + (i+1)*rise. For axis 'z', treads span x in [fixed, fixed+width].
+// For axis 'x', treads span z in [fixed, fixed+width]. `from` is the approach edge.
+function stairs(list, o) {
+  const { axis, dir, from, fixed, width, count, rise, run, base = 0, color } = o;
+  for (let i = 0; i < count; i++) {
+    const top = base + (i + 1) * rise;
+    const a0 = dir > 0 ? from + i * run : from - (i + 1) * run;
+    if (axis === 'z') bx(list, fixed, base, a0, width, top - base, run + 0.04, color);
+    else bx(list, a0, base, fixed, run + 0.04, top - base, width, color);
+  }
+}
+
+function graph(nodes, links) {
+  const waypoints = nodes.map(([x, y, z]) => ({ x, y, z, links: [] }));
+  for (const [a, b] of links) { waypoints[a].links.push(b); waypoints[b].links.push(a); }
+  return waypoints;
+}
+
+function spawns(list) {
+  return list.map(([x, y, z]) => ({ x, y, z, yaw: Math.atan2(-x, -z) }));
+}
+
+// ---------------------------------------------------------------------------
+// NEONSIDE: vertical night city. Four climbable towers around a neon plaza,
+// a mid-north scaffold perch, sniper lanes on the ring roads, flank alleys.
+// Bounds: x,z in [-40,40].
+// ---------------------------------------------------------------------------
+function buildNeonside() {
+  const boxes = [];
+  const GROUND = 0x0a0f1e, WALL = 0x111a2e, INNER = 0x16223c;
+  const BA = 0x141c33, BB = 0x182238, BC = 0x101828, BD = 0x141c33;
+  const STAIR = 0x1d2a47, CRATE = 0x2a3a5f, CRATE2 = 0x33456e;
+  const CYAN = 0x22d3ee, MAG = 0xff2ea6;
+
+  bx(boxes, -40, -1, -40, 80, 1, 80, GROUND);
+  perimeter(boxes, -40, 40, -40, 40, 6, WALL);
+
+  // Inner street walls with gaps (plaza crossroads).
+  bx(boxes, -0.5, 0, -40, 1, 5, 5, INNER);           // vertical north seg A (doorway gap z -35..-32)
+  bx(boxes, -0.5, 0, -32, 1, 5, 16, INNER);          // vertical north seg B (gap at plaza)
+  bx(boxes, -0.5, 0, 12, 1, 5, 8, INNER);            // vertical, plaza to south wall
+  bx(boxes, -30, 0, -0.5, 12, 5, 1, INNER);          // horizontal west (west-lane + plaza gaps)
+  bx(boxes, 18, 0, -0.5, 12, 5, 1, INNER);           // horizontal east (east-lane gap x 30..39)
+  bx(boxes, -28, 0, 20, 9, 5, 1, INNER);             // south wall west seg A (west-lane gap x -40..-28)
+  bx(boxes, -15, 0, 20, 9, 5, 1, INNER);             // south wall west seg B (Tower C stair gap x -19..-15)
+  bx(boxes, 8, 0, 20, 22, 5, 1, INNER);              // south wall east (east-lane gap x 30..39)
+
+  // Tower A (NW, top 8): base + roof edge trims + beacon + west-face stair.
+  bx(boxes, -26, 0, -30, 12, 8, 12, BA);
+  bx(boxes, -26, 8, -30, 12, 0.25, 0.5, BA, CYAN);
+  bx(boxes, -26, 8, -18.5, 12, 0.25, 0.5, BA, CYAN);
+  bx(boxes, -26, 8, -30, 0.5, 0.25, 12, BA, CYAN);
+  bx(boxes, -14.5, 8, -30, 0.5, 0.25, 12, BA, CYAN);
+  bx(boxes, -16.5, 8, -20, 2, 1.2, 2, 0x24314f);     // roof beacon block (SE corner)
+  bx(boxes, -16.5, 9.2, -20, 2, 0.25, 2, 0x24314f, MAG);
+  stairs(boxes, { axis: 'z', dir: -1, from: -18, fixed: -28, width: 2, count: 16, rise: 0.5, run: 0.75, color: STAIR });
+
+  // Tower B (NE, top 10): base + trims + AC units + west-face stair.
+  bx(boxes, 14, 0, -32, 14, 10, 10, BB);
+  bx(boxes, 14, 10, -32, 14, 0.25, 0.5, BB, MAG);
+  bx(boxes, 14, 10, -22.5, 14, 0.25, 0.5, BB, MAG);
+  bx(boxes, 14, 10, -32, 0.5, 0.25, 10, BB, MAG);
+  bx(boxes, 27.5, 10, -32, 0.5, 0.25, 10, BB, MAG);
+  bx(boxes, 24, 10, -30, 3, 1, 2, 0x2a3852);         // AC unit
+  bx(boxes, 15, 10, -23, 2, 1, 2, 0x2a3852);         // AC unit
+  stairs(boxes, { axis: 'z', dir: -1, from: -22, fixed: 12, width: 2, count: 16, rise: 0.625, run: 0.625, color: STAIR });
+
+  // Tower C (SW, top 6): base + east-face stair + roof prop.
+  bx(boxes, -30, 0, 14, 12, 6, 12, BC);
+  bx(boxes, -28, 6, 16, 2, 1, 2, 0x1e2a44);
+  stairs(boxes, { axis: 'z', dir: 1, from: 14, fixed: -18, width: 2, count: 12, rise: 0.5, run: 1.0, color: STAIR });
+
+  // Tower D (SE, top 5): base + west-face stair + roof prop.
+  bx(boxes, 20, 0, 22, 10, 5, 10, BD);
+  bx(boxes, 27, 5, 23, 2, 1, 2, 0x24314f);
+  stairs(boxes, { axis: 'z', dir: 1, from: 22, fixed: 18, width: 2, count: 10, rise: 0.5, run: 1.0, color: STAIR });
+
+  // Mid-north scaffold: platform top 5.2 on 4 legs, stair up its south side.
+  bx(boxes, -10, 4.8, -28, 12, 0.4, 6, 0x22304f);
+  bx(boxes, -9.6, 0, -27.6, 0.4, 4.8, 0.4, 0x2c3d5e);
+  bx(boxes, 1.6, 0, -27.6, 0.4, 4.8, 0.4, 0x2c3d5e);
+  bx(boxes, -9.6, 0, -22.4, 0.4, 4.8, 0.4, 0x2c3d5e);
+  bx(boxes, 1.6, 0, -22.4, 0.4, 4.8, 0.4, 0x2c3d5e);
+  bx(boxes, -9, 5.2, -27, 2, 1.2, 2, CRATE);
+  bx(boxes, -8.8, 6.4, -26.8, 1.4, 1, 1.4, CRATE2);
+  stairs(boxes, { axis: 'z', dir: -1, from: -16, fixed: 0, width: 2, count: 13, rise: 0.4, run: 6 / 13, color: STAIR });
+
+  // Plaza kiosk + neon sign.
+  bx(boxes, -3, 0, -2, 6, 2.2, 4, 0x1b2742);
+  bx(boxes, -3, 2.2, -2.6, 6, 0.3, 0.6, 0x1b2742, MAG);
+
+  // Emissive window strips on tower faces.
+  bx(boxes, -14, 2.5, -27, 0.15, 1, 3, BA, CYAN);    // A east face
+  bx(boxes, -14, 5, -27, 0.15, 1, 3, BA, CYAN);
+  bx(boxes, 18, 3, -22, 4, 1.2, 0.15, BB, MAG);      // B south face
+  bx(boxes, -18, 2.5, 18, 0.15, 1, 4, BC, CYAN);     // C east face
+  bx(boxes, 22, 2, 21.85, 4, 1, 0.15, BD, MAG);      // D north face
+
+  // Ground light strips along ring roads (h 0.06, walked over).
+  bx(boxes, -36, 0, -36.5, 72, 0.06, 0.5, GROUND, MAG);
+  bx(boxes, -36, 0, 36.5, 72, 0.06, 0.5, GROUND, CYAN);
+  bx(boxes, -36.5, 0, -36, 0.5, 0.06, 72, GROUND, CYAN);
+  bx(boxes, 36, 0, -36, 0.5, 0.06, 72, GROUND, MAG);
+
+  // Crates / cover (kept off lanes and waypoint clearings).
+  bx(boxes, -38, 0, -20, 2, 2, 2, CRATE);
+  bx(boxes, -38, 0, 20, 2, 2, 2, CRATE);
+  bx(boxes, -37.8, 2, 20.2, 1.6, 1.6, 1.6, CRATE2);
+  bx(boxes, 28, 0, -12, 3, 2.5, 3, CRATE);
+  bx(boxes, -14, 0, 30, 3, 2, 2, CRATE2);
+  bx(boxes, 16, 0, 28, 2.5, 2, 2.5, CRATE);
+  bx(boxes, -16, 0, -3, 2, 1.2, 2, CRATE2);
+  bx(boxes, 12, 0, 6, 2, 1.2, 2, CRATE2);
+  bx(boxes, 17, 0, -18, 2, 1.5, 2, CRATE);
+
+  const nodes = [
+    [-35, 0, -34], [-35, 0, -8], [-35, 0, 10], [-35, 0, 30],      // 0-3 west lane
+    [-20, 0, -34], [-4, 0, -34],                                  // 4-5 north lane west
+    [34, 0, -34], [34, 0, -6], [34, 0, 12], [34, 0, 34],          // 6-9 east lane
+    [20, 0, 34], [4, 0, 34],                                      // 10-11 south lane east
+    [-8, 0, -2], [8, 0, -2], [0, 0, -10], [0, 0, 8], [3, 0, 14],  // 12-16 plaza + exit
+    [-12, 0, 24], [12, 0, 24], [0, 0, 24],                        // 17-19 south lanes
+    [-20, 8, -24], [21, 10, -27], [-24, 6, 20], [25, 5, 27],      // 20-23 roofs A B C D
+    [-4, 5.2, -25], [1, 0, -15], [1, 2.8, -19], [1, 5.2, -21.8],  // 24-27 scaffold
+    [-27, 0, -17], [-27, 4.5, -24.4], [-27, 8, -29.6],            // 28-30 A stair
+    [11, 0, -20], [13, 5.625, -27.4], [13, 10, -31.7],            // 31-33 B stair
+    [-17, 0, 13], [-17, 3, 19.5], [-17, 6, 25.5],                 // 34-36 C stair
+    [19, 0, 21], [19, 2.5, 26.5], [19, 5, 31.5],                  // 37-39 D stair
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 11], [11, 10], [10, 9], [9, 8], [8, 7], [7, 6],
+    [6, 5], [5, 4], [4, 0],
+    [14, 12], [14, 13], [12, 15], [13, 15], [14, 5], [15, 16], [16, 19],
+    [12, 1], [13, 7], [12, 28],
+    [17, 11], [17, 19], [11, 18], [18, 19],
+    [28, 29], [29, 30], [30, 20],
+    [31, 32], [32, 33], [33, 21], [31, 13],
+    [34, 35], [35, 36], [36, 22], [34, 15],
+    [37, 38], [38, 39], [39, 23], [37, 18],
+    [25, 26], [26, 27], [27, 24], [25, 14],
+  ];
+
+  return {
+    id: 'neonside', name: 'NEONSIDE',
+    spawns: spawns([[-35, -35], [35, -35], [-35, 35], [35, 35], [-35, -2], [36, 0], [2.5, -33.5], [0, 35.5]].map(([x, z]) => [x, 0, z])),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// DUNEWORKS: desert industrial. Central control tower, west raised yard with
+// stepped ramp, north hangar, east silo field, container yards.
+// Bounds: x in [-42,42], z in [-34,34].
+// ---------------------------------------------------------------------------
+function buildDuneworks() {
+  const boxes = [];
+  const GROUND = 0xc9a86a, WALL = 0xa08152, TOWER = 0xb08d57, PARAPET = 0x9a7b4f;
+  const STAIR = 0x9c7c50, HANGAR = 0x9a7b4f, ROOF = 0x7d6240;
+  const SILO = 0x9c8f7a, SILO2 = 0x8f8578, WOOD = 0x8a6a45, METAL = 0x6f7a72;
+  const AMBER = 0xffb454;
+
+  bx(boxes, -42, -1, -34, 84, 1, 68, GROUND);
+  perimeter(boxes, -42, 42, -34, 34, 7, WALL);
+
+  // Central control tower (top 9) + parapets (south gap at stair) + south stair.
+  bx(boxes, -6, 0, -16, 10, 9, 8, TOWER);
+  bx(boxes, -6, 9, -16, 10, 0.8, 0.5, PARAPET);
+  bx(boxes, -6, 9, -16, 0.5, 0.8, 8, PARAPET);
+  bx(boxes, 3.5, 9, -16, 0.5, 0.8, 8, PARAPET);
+  bx(boxes, -6, 9, -8, 5, 0.8, 0.5, PARAPET);
+  bx(boxes, 1, 9, -8, 3, 0.8, 0.5, PARAPET);
+  bx(boxes, -5, 9, -15, 1.5, 1.2, 1.5, WOOD);        // roof crate
+  bx(boxes, -4, 5, -8.15, 2, 1.5, 0.15, TOWER, AMBER); // lit window, south face
+  stairs(boxes, { axis: 'z', dir: -1, from: 0, fixed: -1, width: 2, count: 15, rise: 0.6, run: 8 / 15, color: STAIR });
+
+  // West raised yard (top 3) + stepped ramp up its east face + yard props.
+  bx(boxes, -38, 0, -4, 16, 3, 14, 0xb5966a);
+  stairs(boxes, { axis: 'x', dir: -1, from: -14, fixed: -4, width: 14, count: 10, rise: 0.3, run: 0.8, color: STAIR });
+  bx(boxes, -36, 3, -2, 2, 1.5, 2, WOOD);
+  bx(boxes, -24, 3, 6, 2.5, 2, 2.5, METAL);
+  bx(boxes, -37.5, 3, 7, 0.5, 1, 3, PARAPET);        // yard west low wall
+
+  // North hangar: U walls with doorway gaps, partial roof, interior crates.
+  bx(boxes, -16, 0, -32, 20, 6, 1, HANGAR);          // back wall
+  bx(boxes, -16, 0, -32, 1, 6, 4, HANGAR);           // west wall north
+  bx(boxes, -16, 0, -23, 1, 6, 3, HANGAR);           // west wall south (door z -28..-23)
+  bx(boxes, 3, 0, -32, 1, 6, 5, HANGAR);             // east wall north
+  bx(boxes, 3, 0, -23, 1, 6, 3, HANGAR);             // east wall south (door z -27..-23)
+  bx(boxes, -16, 5, -32, 20, 0.5, 6, ROOF);          // roof over north half
+  bx(boxes, -14, 4.6, -28, 16, 0.15, 0.4, ROOF, AMBER); // hanging light strip
+  bx(boxes, -13, 0, -29, 2, 1.5, 2, WOOD);
+  bx(boxes, 0, 0, -29, 2, 1.5, 2, METAL);
+  bx(boxes, -10, 0, -22, 2, 2, 2, WOOD);
+
+  // East silo field (silo 3 top 4 is a playable perch via south stair).
+  bx(boxes, 24, 0, -14, 6, 10, 6, SILO);
+  bx(boxes, 25, 10, -13, 4, 1.5, 4, SILO2);
+  bx(boxes, 30, 0, 2, 5, 8, 5, SILO2);
+  bx(boxes, 22, 0, 14, 5, 4, 5, SILO);
+  bx(boxes, 22.5, 4, 14.5, 1.5, 1.2, 1.5, METAL);    // silo3 roof crate
+  stairs(boxes, { axis: 'z', dir: -1, from: 24, fixed: 24, width: 2, count: 8, rise: 0.5, run: 0.625, color: STAIR });
+
+  // South-west warehouse (top 4) + east-face stair + roof crate.
+  bx(boxes, -34, 0, 18, 16, 4, 8, 0xa88a5c);
+  bx(boxes, -32, 4, 20, 2, 1.5, 2, WOOD);
+  stairs(boxes, { axis: 'z', dir: 1, from: 18, fixed: -18, width: 2, count: 8, rise: 0.5, run: 1.0, color: STAIR });
+
+  // Container yards NE / SE + mid barriers + scattered crates.
+  bx(boxes, 14, 0, -26, 6, 2.6, 2.4, 0xa85f3d);
+  bx(boxes, 14, 2.6, -26, 6, 2.6, 2.4, 0x8a6a45);
+  bx(boxes, 21, 0, -24, 6, 2.6, 2.4, 0x4a7a72);
+  bx(boxes, 28, 0, 22, 6, 2.6, 2.4, 0xa85f3d);
+  bx(boxes, 28, 2.6, 22, 6, 2.6, 2.4, 0x4a7a72);
+  bx(boxes, 18, 0, 24, 5, 2.6, 2.4, 0x8a6a45);
+  bx(boxes, -4, 0, 8, 4, 1.6, 1.2, METAL);
+  bx(boxes, 6, 0, -8, 4, 1.6, 1.2, 0xa85f3d);
+  bx(boxes, -16, 0, -4, 3, 1.6, 1.2, METAL);
+  bx(boxes, -30, 0, 16, 2, 2, 2, WOOD);
+  bx(boxes, 16, 0, -18, 2, 2, 2, WOOD);
+
+  const nodes = [
+    [-38, 0, -30], [-24, 0, -30], [-14, 0, -25], [-8, 0, -28], [1, 0, -25],   // 0-4 hangar route
+    [10, 0, -30], [24, 0, -30], [38, 0, -30],                                  // 5-7 north-east lane
+    [38, 0, -12], [38, 0, 6], [38, 0, 24], [38, 0, 30],                       // 8-11 east lane
+    [24, 0, 30], [8, 0, 30], [-8, 0, 30], [-24, 0, 30], [-38, 0, 30],         // 12-16 south lane
+    [-39.5, 0, 14], [-39.5, 0, -16],                                           // 17-18 west lane
+    [-20, 0, -12], [-12, 0, -2], [-13, 0, 3], [-18.4, 1.8, 3],                // 19-22 ramp approach
+    [-30, 3, 3],                                                               // 23 yard top
+    [0, 0, 1], [0, 4.8, -4], [0, 9, -7.7], [-1, 9, -12],                       // 24-27 tower stair + roof
+    [12, 0, -2], [12, 0, 16], [0, 0, 16],                                      // 28-30 mid lanes
+    [-17, 0, 17], [-17, 2, 21.5], [-17, 4, 25.5], [-26, 4, 22],                // 31-34 warehouse
+    [25, 0, 25], [25, 2, 21.8], [25, 4, 19.3], [24.5, 4, 16.5],                // 35-38 silo3
+    [-21.6, 3, 3],                                                             // 39 ramp top
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 9],
+    [9, 10], [10, 11], [11, 12], [12, 13], [13, 14], [14, 15], [15, 16],
+    [16, 17], [17, 18], [18, 0], [18, 19], [19, 20], [20, 21], [21, 22],
+    [22, 39], [39, 23], [20, 24], [24, 25], [25, 26], [26, 27], [24, 28],
+    [28, 29], [29, 30], [30, 14], [30, 31], [31, 32], [32, 33], [33, 34],
+    [29, 35], [35, 36], [36, 37], [37, 38], [28, 5],
+  ];
+
+  return {
+    id: 'duneworks', name: 'DUNEWORKS',
+    spawns: spawns([[-39, -30], [39, -30], [-39, 30], [39, 30], [20, -31], [6, 30], [-24, -14], [36, 20]].map(([x, z]) => [x, 0, z])),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// FOUNDRY: tight multi-level factory. Central conveyor lane with a mid gap,
+// machine rows for shotgun corners, north + south mezzanines, furnace block
+// and a raised forge platform. Bounds: x in [-30,30], z in [-26,26].
+// ---------------------------------------------------------------------------
+function buildFoundry() {
+  const boxes = [];
+  const GROUND = 0x2b2e34, WALL = 0x3a3f47, MACH = 0x4d463c, MACH2 = 0x56493a;
+  const MEZZ = 0x3f4652, STAIR = 0x465062, BELT = 0x22262c, FURN = 0x5a3a30;
+  const CRATE = 0x6a5a44, BARREL = 0x71502f, BARREL2 = 0x3f5a52, AMBER = 0xffb454, ORANGE = 0xff7a33;
+
+  bx(boxes, -30, -1, -26, 60, 1, 52, GROUND);
+  perimeter(boxes, -30, 30, -26, 26, 6, WALL);
+
+  // Central conveyor: two belt segments with a walkable mid gap (x -8..8).
+  bx(boxes, -24, 0, -2, 16, 0.9, 4, BELT);
+  bx(boxes, 8, 0, -2, 16, 0.9, 4, BELT);
+  bx(boxes, -24, 0.7, -2.15, 16, 0.25, 0.15, BELT, AMBER);
+  bx(boxes, -24, 0.7, 2, 16, 0.25, 0.15, BELT, AMBER);
+  bx(boxes, 8, 0.7, -2.15, 16, 0.25, 0.15, BELT, AMBER);
+  bx(boxes, 8, 0.7, 2, 16, 0.25, 0.15, BELT, AMBER);
+
+  // Machine rows (shotgun cover) north and south of the conveyor.
+  bx(boxes, -20, 0, -10, 6, 3, 4, MACH);
+  bx(boxes, -6, 0, -11, 5, 2.2, 4, MACH2);
+  bx(boxes, 10, 0, -10, 6, 3, 4, MACH);
+  bx(boxes, -18, 0, 8, 6, 2.5, 4, MACH2);
+  bx(boxes, 2, 0, 9, 7, 3, 4, MACH);
+  bx(boxes, 18, 0, 8, 5, 2.2, 4, MACH2);
+
+  // North mezzanine (top 3.8) + south-side stair + deck crates.
+  bx(boxes, -28, 3.4, -24, 20, 0.4, 6, MEZZ);
+  bx(boxes, -27.6, 0, -23.6, 0.4, 3.4, 0.4, MEZZ);
+  bx(boxes, -8.4, 0, -23.6, 0.4, 3.4, 0.4, MEZZ);
+  bx(boxes, -27.6, 0, -18.4, 0.4, 3.4, 0.4, MEZZ);
+  bx(boxes, -8.4, 0, -18.4, 0.4, 3.4, 0.4, MEZZ);
+  bx(boxes, -26, 3.8, -22, 2, 1.5, 2, CRATE);
+  bx(boxes, -12, 3.8, -23, 2, 1.2, 2, CRATE);
+  stairs(boxes, { axis: 'z', dir: -1, from: -10, fixed: -12, width: 2, count: 10, rise: 0.38, run: 0.8, color: STAIR });
+
+  // South mezzanine (top 3.8) + east-end stair + deck crate.
+  bx(boxes, -28, 3.4, 18, 14, 0.4, 6, MEZZ);
+  bx(boxes, -27.6, 0, 18.4, 0.4, 3.4, 0.4, MEZZ);
+  bx(boxes, -14.4, 0, 18.4, 0.4, 3.4, 0.4, MEZZ);
+  bx(boxes, -27.6, 0, 23.6, 0.4, 3.4, 0.4, MEZZ);
+  bx(boxes, -14.4, 0, 23.6, 0.4, 3.4, 0.4, MEZZ);
+  bx(boxes, -26, 3.8, 19, 2, 1.2, 2, CRATE);
+  stairs(boxes, { axis: 'x', dir: -1, from: -6, fixed: 20, width: 2, count: 10, rise: 0.38, run: 0.8, color: STAIR });
+
+  // Furnace block NE (top 5) + west-face stair + glowing door slit.
+  bx(boxes, 16, 0, -14, 8, 5, 6, FURN);
+  bx(boxes, 15.85, 1, -12, 0.15, 2, 2, FURN, ORANGE);
+  stairs(boxes, { axis: 'z', dir: 1, from: -14, fixed: 14, width: 2, count: 10, rise: 0.5, run: 0.6, color: STAIR });
+
+  // Raised forge platform SE (top 2) + west-face stair.
+  bx(boxes, 16, 0, 14, 12, 2, 8, 0x4a4238);
+  bx(boxes, 24, 2, 16, 2, 1.2, 2, MACH2);
+  stairs(boxes, { axis: 'x', dir: 1, from: 8, fixed: 16, width: 2, count: 5, rise: 0.4, run: 1.6, color: STAIR });
+
+  // Overhead pipes (visual only, headroom 5.5).
+  bx(boxes, -14, 5.5, -26, 0.8, 0.4, 52, 0x39404a);
+  bx(boxes, 14, 5.5, -26, 0.8, 0.4, 52, 0x39404a);
+
+  // Corner nooks, crates and barrels.
+  bx(boxes, -25, 0, -22, 0.6, 2.4, 4, MACH2);        // NW nook wall
+  bx(boxes, -27, 0, -22, 2, 2, 2, CRATE);
+  bx(boxes, -14, 0, 6, 2.5, 2, 2.5, CRATE);
+  bx(boxes, 14, 0, 4, 2.5, 2, 2.5, CRATE);
+  bx(boxes, 10, 0, 12, 1, 1.4, 1, BARREL);
+  bx(boxes, 11.2, 0, 12.4, 1, 1.4, 1, BARREL2);
+  bx(boxes, 10.6, 0, 13.4, 1, 1.4, 1, BARREL);
+  bx(boxes, -25, 0, 8, 0.6, 2.2, 4, MACH2);          // west lane cover wall
+
+  const nodes = [
+    [-27, 0, -16], [-13.5, 0, -16], [0, 0, -16], [12, 0, -16], [27, 0, -16],   // 0-4 north lane
+    [29, 0, -2], [29, 0, 10], [29, 0, 23],                                     // 5-7 east lane
+    [12, 0, 23], [-2, 0, 23], [-16, 0, 23], [-27, 0, 23],                      // 8-11 south lane
+    [-27, 0, 12], [-27, 0, -2],                                                // 12-13 west lane
+    [-16, 0, 4], [-4, 0, 4], [6, 0, -4], [-4, 0, -4], [-16, 0, -4], [-13, 0, -4], // 14-19 conveyor sides
+    [-11, 0, -9], [-11, 1.9, -13.7], [-11, 3.8, -17.6], [-18, 3.8, -21],         // 20-23 N mezzanine
+    [15, 0, -15], [15, 2.5, -11.3], [15, 5, -8.3], [20, 5, -11],               // 24-27 furnace
+    [7, 0, 17], [12, 1.2, 17], [15.2, 2, 17], [22, 2, 18],                     // 28-31 forge
+    [-5, 0, 21], [-9.8, 1.9, 21], [-13.6, 3.8, 21], [-21, 3.8, 21],             // 32-35 S mezzanine
+  ];
+  const links = [
+    [0, 1], [0, 13], [13, 12], [12, 11], [11, 10], [10, 9], [9, 8], [8, 7],
+    [7, 6], [6, 5], [5, 4], [4, 3], [3, 2],
+    [14, 15], [15, 16], [16, 17], [17, 18], [18, 19], [19, 1], [19, 20],
+    [15, 9], [16, 3], [2, 24],
+    [20, 21], [21, 22], [22, 23],
+    [24, 25], [25, 26], [26, 27],
+    [28, 29], [29, 30], [30, 31], [28, 9],
+    [32, 33], [33, 34], [34, 35], [32, 9],
+  ];
+
+  return {
+    id: 'foundry', name: 'FOUNDRY',
+    spawns: spawns([[-26, -14], [26, -14], [-26, 13], [26, 13], [0, -22], [8, 22], [-25, 0], [27, 0]].map(([x, z]) => [x, 0, z])),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry()];
+
+// ---------------------------------------------------------------------------
+// Validation. Checks, per map:
+//  - spec counts: 8 spawns, 20-40 waypoints, 60-140 boxes
+//  - spawn yaw is a finite number; link indices in range, symmetric, no self/dup
+//  - no spawn/waypoint inside a box (0.15 shrink), every spawn/waypoint floor-supported
+//  - perimeter enclosure (sampled at y=2 along the union bounds)
+//  - link clearance: sampled points must not enter a box shrunk by 0.28
+//    (shrink tolerance absorbs stair-chord grazing of tread corners; deep
+//    wall/block penetration still fails)
+//  - waypoint graph fully connected; every spawn reaches every spawn (BFS)
+// ---------------------------------------------------------------------------
+function insideShrunk(b, p, m, topShrink) {
+  return p.x > b.x + m && p.x < b.x + b.w - m &&
+         p.y > b.y - 0.05 && p.y < b.y + b.h - topShrink &&
+         p.z > b.z + m && p.z < b.z + b.d - m;
+}
+
+function supported(boxes, p) {
+  return boxes.some(b =>
+    p.x >= b.x - 0.25 && p.x <= b.x + b.w + 0.25 &&
+    p.z >= b.z - 0.25 && p.z <= b.z + b.d + 0.25 &&
+    Math.abs(b.y + b.h - p.y) <= 0.6);
+}
+
+function insideAny(boxes, p) {
+  return boxes.some(b => p.x > b.x && p.x < b.x + b.w && p.y > b.y && p.y < b.y + b.h && p.z > b.z && p.z < b.z + b.d);
+}
+
+function bfsReachable(waypoints, seeds) {
+  const seen = new Set(seeds);
+  const queue = [...seeds];
+  while (queue.length) {
+    const i = queue.shift();
+    for (const j of waypoints[i].links) {
+      if (!seen.has(j)) { seen.add(j); queue.push(j); }
+    }
+  }
+  return seen;
+}
+
+function validateOne(map) {
+  const errors = [], warnings = [];
+  const boxes = map.boxes || [], wps = map.waypoints || [], spawns = map.spawns || [];
+  const res = {
+    id: map.id, name: map.name, boxes: boxes.length, waypoints: wps.length,
+    spawns: spawns.length, links: 0, connected: false, spawnPairs: 0, errors, warnings,
+  };
+
+  if (spawns.length !== 8) errors.push(`spawns=${spawns.length}, expected 8`);
+  if (wps.length < 20 || wps.length > 40) errors.push(`waypoints=${wps.length}, expected 20..40`);
+  if (boxes.length < 60 || boxes.length > 140) errors.push(`boxes=${boxes.length}, expected 60..140`);
+
+  // Links: range, symmetry, duplicates, self-links.
+  let badLinks = false;
+  wps.forEach((w, i) => {
+    if (new Set(w.links).size !== w.links.length) warnings.push(`wp ${i} has duplicate links`);
+    for (const j of w.links) {
+      if (j === i) { errors.push(`wp ${i} self-link`); badLinks = true; }
+      else if (!Number.isInteger(j) || j < 0 || j >= wps.length) { errors.push(`wp ${i} link out of range: ${j}`); badLinks = true; }
+      else if (!wps[j].links.includes(i)) { errors.push(`wp ${i}->${j} not symmetric`); badLinks = true; }
+    }
+  });
+  res.links = wps.reduce((s, w) => s + w.links.length, 0) / 2;
+
+  // Points inside boxes / unsupported.
+  const checkPoint = (p, label) => {
+    const hit = boxes.findIndex(b => insideShrunk(b, p, 0.15, 0.15));
+    if (hit >= 0) errors.push(`${label} (${p.x},${p.y},${p.z}) inside box #${hit}`);
+    if (!supported(boxes, p)) errors.push(`${label} (${p.x},${p.y},${p.z}) has no floor support`);
+  };
+  wps.forEach((w, i) => checkPoint(w, `waypoint ${i}`));
+  spawns.forEach((s, i) => {
+    checkPoint(s, `spawn ${i}`);
+    if (!Number.isFinite(s.yaw)) errors.push(`spawn ${i} yaw not finite`);
+  });
+
+  // Perimeter enclosure sampled along union bounds at y=2.
+  if (boxes.length) {
+    const minX = Math.min(...boxes.map(b => b.x)), maxX = Math.max(...boxes.map(b => b.x + b.w));
+    const minZ = Math.min(...boxes.map(b => b.z)), maxZ = Math.max(...boxes.map(b => b.z + b.d));
+    const span = (a, b) => { const out = []; for (let v = a; v <= b; v += 2) out.push(v); return out; };
+    for (const x of span(minX + 0.5, maxX - 0.5)) {
+      if (!insideAny(boxes, { x, y: 2, z: minZ + 0.5 })) errors.push(`perimeter gap north at x=${x}`);
+      if (!insideAny(boxes, { x, y: 2, z: maxZ - 0.5 })) errors.push(`perimeter gap south at x=${x}`);
+    }
+    for (const z of span(minZ + 0.5, maxZ - 0.5)) {
+      if (!insideAny(boxes, { x: minX + 0.5, y: 2, z })) errors.push(`perimeter gap west at z=${z}`);
+      if (!insideAny(boxes, { x: maxX - 0.5, y: 2, z })) errors.push(`perimeter gap east at z=${z}`);
+    }
+  }
+
+  // Link clearance sampling (step 0.4u, shrunk-box test).
+  for (let i = 0; i < wps.length; i++) {
+    for (const j of wps[i].links) {
+      if (j <= i || j >= wps.length) continue;
+      const a = wps[i], b = wps[j];
+      if (Math.abs(a.y - b.y) > 6) warnings.push(`link ${i}-${j} vertical rise ${Math.abs(a.y - b.y).toFixed(1)} (check stairs)`);
+      const dist = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+      const n = Math.max(2, Math.ceil(dist / 0.4));
+      let blocked = -1;
+      for (let s = 1; s < n; s++) {
+        const t = s / n;
+        const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+        blocked = boxes.findIndex(bx2 => insideShrunk(bx2, p, 0.28, 0.28));
+        if (blocked >= 0) break;
+      }
+      if (blocked >= 0) { errors.push(`link ${i}-${j} blocked by box #${blocked}`); badLinks = true; }
+    }
+  }
+
+  // Connectivity + spawn-to-spawn BFS.
+  if (!badLinks && wps.length) {
+    const reach = bfsReachable(wps, [0]);
+    res.connected = reach.size === wps.length;
+    if (!res.connected) errors.push(`waypoint graph disconnected: reached ${reach.size}/${wps.length} from wp 0`);
+
+    const seeds = spawns.map((s, si) => {
+      const cand = wps.map((w, wi) => wi).filter(wi => {
+        const w = wps[wi];
+        return Math.hypot(w.x - s.x, w.z - s.z) <= 8 && Math.abs(w.y - s.y) <= 3;
+      });
+      if (!cand.length) errors.push(`spawn ${si} has no waypoint within 8u`);
+      return cand;
+    });
+    let pairs = 0;
+    for (let a = 0; a < spawns.length; a++) {
+      if (!seeds[a].length) continue;
+      const r = bfsReachable(wps, seeds[a]);
+      for (let b = 0; b < spawns.length; b++) {
+        if (seeds[b].some(wi => r.has(wi))) pairs++;
+      }
+    }
+    res.spawnPairs = pairs;
+    const total = spawns.length * spawns.length;
+    if (pairs !== total) errors.push(`spawn reachability ${pairs}/${total} pairs`);
+  }
+
+  return res;
+}
+
+export function validateMaps(maps = MAPS) {
+  const report = { ok: true, maps: [], errors: [] };
+  for (const map of maps) {
+    let r;
+    try {
+      r = validateOne(map);
+    } catch (e) {
+      r = { id: map && map.id, name: map && map.name, boxes: 0, waypoints: 0, spawns: 0, links: 0, connected: false, spawnPairs: 0, errors: [`exception: ${e.message}`], warnings: [] };
+    }
+    report.maps.push(r);
+    report.errors.push(...r.errors.map(e => `[${r.id}] ${e}`));
+  }
+  report.ok = report.errors.length === 0;
+  return report;
+}
+
+export default MAPS;
