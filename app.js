@@ -9,7 +9,7 @@ import { createAudio } from './audio.js';
 import { createPlayer, respawnPlayer, stepPlayer, tryShoot, applyHitEvents, eyePos, getAimDir, raycastWorld, sensFactor, WEAPONS as SIM_WEAPONS } from './sim.js';
 import { createBot, botTick } from './bots.js';
 
-const UI2SIM = { rifleman:'assault', sniper:'scout', smgrunner:'smg', breacher:'breacher', sidearm:'smg' };
+const UI2SIM = { rifleman:'assault', sniper:'scout', smgrunner:'smg', breacher:'breacher', sidearm:'duelist' };
 const BOT_NAMES = ['Vex','Nova','Onyx','Rogue','Hex','Sable','Quill','Drift','Koda','Rune','Ash','Pulse'];
 const BOT_COLORS = [0xe05545,0x3f8fe0,0x51b06a,0xe0a93f,0x9a6ae0,0x3fc9b8,0xd96aa8,0x7d8aa0];
 const WEAPON_VIEW = { sniper:'sniper', rifle:'rifle', smg:'smg', shotgun:'shotgun', lmg:'rifle', pistol:'pistol' };
@@ -101,7 +101,7 @@ function startOffline(cfg,note){
   players.push(me);
   const spots=map.spawns.slice().sort(()=>0.5-Math.random());
   for(let i=0;i<7;i++){
-    const cls=['assault','scout','smg','breacher','support'][i%5];
+    const cls=['assault','scout','smg','breacher','support','duelist'][i%6];
     const sp=spots[(i+1)%spots.length]||map.spawns[i%map.spawns.length];
     const bot=createBot({id:'b'+i,name:BOT_NAMES[i%12],cls,spawn:sp,waypoints:map.waypoints,difficulty:i%3?'normal':'easy',seed:1234+i*77});
     bot.color=BOT_COLORS[i%8];
@@ -202,6 +202,7 @@ function onEvent(m){
     if(m.killer===myId){ ui.showHitmarker('kill'); audio.playKill(); }
     if(m.victim===myId){ deathAt=simT; ui.setDamage(1); }
   } else if(m.kind==='domination_win'){
+    if(career && myTeam && myTeam===m.winner) career.wins=(career.wins||0)+1; // mirror server credit (server /login stays authoritative)
     lastDom=lastDom||{mode:'domination',zones:[],scores:m.scores||{red:0,blue:0},winner:m.winner};
     if(ui) ui.update({announcement:{text:(m.winner||'').toUpperCase()+' WINS',sub:'domination '+Math.floor((m.scores||{}).red||0)+' - '+Math.floor((m.scores||{}).blue||0)}});
   } else if(m.kind==='spawn'){
