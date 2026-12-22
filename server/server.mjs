@@ -98,6 +98,39 @@
 //   Hardpoint bots mirror Domination retargeting but steer only to the
 //   ACTIVE zone waypoint, re-picked every 3-5s and immediately on
 //   rotation; they fight only enemies within 45m with LOS.
+// CAPTURE THE FLAG MODE (additive; join with mode:'ctf', alias 'capture'):
+//   Red/blue teams exactly as TEAMS/DOMINATION/HARDPOINT (pickTeam balance,
+//   friendly fire OFF, bots enemy-only). One flag per team, home at its
+//   base. Bases are derived deterministically from mapDef (no per-map data):
+//   red base = waypoint nearest the westmost spawn, blue base = waypoint
+//   nearest the eastmost spawn (next-nearest distinct waypoint if both
+//   nearest coincide), radius 6m, centre kept at that waypoint's x/y/z.
+//   Flag state machine per team {state:'home'|'carried'|'dropped',
+//   carrierId, x, y, z} (y internal; payload carries x/z only): an enemy
+//   player within 2.5m XZ (and |dy| <= 3) of a home/dropped enemy flag
+//   picks it up (a player carrying a flag cannot pick up the other); an
+//   owner-team player within 3m XZ (and |dy| <= 3) of their own DROPPED
+//   flag returns it home instantly. Carrier death (either kill path, the
+//   respawn reset, or leaving the room) drops the flag at the carrier's
+//   last position. CAPTURE: the carrier inside their own base radius (6m
+//   XZ) scores 1 ONLY while their own flag is home - if their own flag is
+//   carried or dropped there is no capture until it is returned (standard
+//   CTF rule) - emits {t:'event',kind:'ctf_capture',team,scores,by},
+//   resets the carried enemy flag home. First team to KLUNKER_CTF_WIN
+//   (default 3; env seam for tests only) emits {t:'event',kind:'ctf_win',
+//   winner,scores,...} exactly once, credits signed-in winners wins+1/
+//   xp+100 exactly once inside that guard, then FREEZES captures, pickups
+//   and returns (the room stays playable). Broadcast additively: welcome
+//   and every snap gain ctf:{mode:'ctf',bases:{red:{x,z,r},blue:{x,z,r}},
+//   flags:{red:{state,carrierId,x,z},blue:{state,carrierId,x,z}},
+//   scores:{red,blue},winner}; outside ctf ctf is null on both, dom stays
+//   pure null and snap hp stays null in ctf rooms. 'ctf' was verified
+//   unused on welcome/snap before use (no collision, unlike 'hp').
+//   CTF bots (server botInput only, gated on ctf): priority on each
+//   3-5s/state-change retarget - carrying -> own base; own flag carried
+//   by an enemy -> chase the carrier; enemy flag dropped -> the drop
+//   point; enemy flag home -> the enemy base; otherwise hold the own base
+//   vicinity. They fight only enemies within 45m with LOS.
 ////
 // SIM ADAPTER (the seam with the parallel sim build):
 //   import { createPlayer, stepPlayer, WEAPONS, tryShoot } from './sim.js'
@@ -127,7 +160,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.7.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.8.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -141,14 +174,18 @@ const REWIND_MAX_TICKS = 10;       // 500 ms hard clamp on lag rewind
 const WORLD_BOUND = 250;
 const HEARTBEAT_MS = 15000;
 const STALE_INPUT_MS = 300;
-const TEAM_MODES = new Set(['teams', 'domination', 'hardpoint']); // modes with red/blue teams + friendly fire OFF
+const TEAM_MODES = new Set(['teams', 'domination', 'hardpoint', 'ctf']); // modes with red/blue teams + friendly fire OFF
 const DOM_WIN = Math.max(1, intEnv('KLUNKER_DOM_WIN', 100)); // domination win score (default 100; env seam for tests)
 const HP_WIN = Math.max(1, intEnv('KLUNKER_HP_WIN', 100)); // hardpoint win score (default 100; env seam for tests only)
 const HP_ROTATE_SEC = (() => { const n = num(process.env.KLUNKER_HP_ROTATE_SEC, 30); return Number.isFinite(n) && n >= 1 ? Math.min(3600, n) : 30; })(); // hardpoint rotation interval (default 30s; env seam for tests only, sane-clamped)
 const HP_ROTATE_TICKS = Math.max(1, Math.round(HP_ROTATE_SEC / TICK_DT)); // rotation interval in ticks
+const CTF_WIN = Math.max(1, intEnv('KLUNKER_CTF_WIN', 3)); // capture-the-flag win score (default 3; env seam for tests only)
+const CTF_RADIUS = 6; // base capture radius (m, XZ)
+const CTF_PICKUP_DIST = 2.5; // enemy flag pickup radius (m, XZ; |dy| <= 3 also required)
+const CTF_RETURN_DIST = 3; // own dropped-flag return radius (m, XZ; |dy| <= 3 also required)
 const DOM_RADIUS = 6;
 const DOM_CAPTURE_TICKS = Math.max(1, Math.round(1.5 / TICK_DT)); // 1.5s at 20Hz = 30 ticks
-const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'hardpoint', 'hp', 'ctf', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams', 'hp' aliases to 'hardpoint')
+const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'hardpoint', 'hp', 'ctf', 'capture', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams', 'hp' aliases to 'hardpoint', 'capture' aliases to 'ctf')
 // Loadout tints (additive, cosmetic only): join may carry {tint} as a palette INDEX.
 // Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
 const TINT_PALETTE = [0x5a6b4a, 0xe05545, 0x3f8fe0, 0x51b06a, 0xe0a93f, 0x9a6ae0, 0x3fc9b8, 0xd96aa8];
@@ -693,6 +730,7 @@ function normalizeModeId(v) {
   const s = sanitizeWord(v, 'ffa');
   if (s === 'tdm' || s === 'team') return 'teams'; // lobby alias -> canonical mode
   if (s === 'hp') return 'hardpoint'; // lobby alias -> canonical mode
+  if (s === 'capture') return 'ctf'; // lobby alias -> canonical mode
   return s; // unknown modes keep their historical pass-through room keying
 }
 function teamCounts(room) {
@@ -886,6 +924,102 @@ function stepHardpoint(room) {
     broadcastEvent(room, { kind: 'hardpoint_win', winner: hp.winner, scores: { red: q2(hp.scores.red), blue: q2(hp.scores.blue) }, activeId: hp.zones[hp.activeIdx] ? hp.zones[hp.activeIdx].id : null });
   }
 }
+function isCtf(room) { return !!(room && room.mode === 'ctf'); }
+function ctfBasesForMap(mapDef) {
+  const spawns = (Array.isArray(mapDef.spawns) && mapDef.spawns.length) ? mapDef.spawns
+    : (Array.isArray(mapDef.waypoints) && mapDef.waypoints.length) ? mapDef.waypoints : [{ x: 0, y: 0, z: 0 }];
+  const wps = (Array.isArray(mapDef.waypoints) && mapDef.waypoints.length) ? mapDef.waypoints : spawns;
+  let westIdx = 0, eastIdx = 0;
+  spawns.forEach((s, i) => { if (num(s.x, 0) < num(spawns[westIdx].x, 0)) westIdx = i; });
+  spawns.forEach((s, i) => { if (num(s.x, 0) > num(spawns[eastIdx].x, 0)) eastIdx = i; });
+  const ranked = (s) => wps.map((w, i) => ({ i, d: (num(w.x, 0) - num(s.x, 0)) ** 2 + (num(w.z, 0) - num(s.z, 0)) ** 2 }))
+    .sort((a, b) => (a.d - b.d) || (a.i - b.i)).map((e) => e.i);
+  const redIdx = ranked(spawns[westIdx])[0];
+  const blueIdx = ranked(spawns[eastIdx]).find((i) => i !== redIdx) ?? ranked(spawns[eastIdx])[0];
+  const at = (idx, fb) => { const w = wps[idx] || fb; return { x: num(w.x, fb.x), y: num(w.y, 0), z: num(w.z, fb.z), r: CTF_RADIUS }; };
+  return { red: at(redIdx, spawns[westIdx]), blue: at(blueIdx, spawns[eastIdx]) };
+}
+function initCtf(room) {
+  if (!isCtf(room)) { room.ctf = null; return; }
+  const bases = ctfBasesForMap(room.mapDef);
+  const homeFlag = (team) => ({ team, state: 'home', carrierId: null, x: bases[team].x, y: bases[team].y, z: bases[team].z });
+  room.ctf = { bases, flags: { red: homeFlag('red'), blue: homeFlag('blue') }, scores: { red: 0, blue: 0 }, winner: null, winnerCredited: false };
+}
+function ctfFlagPayload(f) { return { state: f.state, carrierId: f.carrierId, x: q2(f.x), z: q2(f.z) }; }
+function ctfPayload(room) {
+  if (!isCtf(room) || !room.ctf) return null;
+  const c = room.ctf;
+  return {
+    mode: 'ctf',
+    bases: { red: { x: q2(c.bases.red.x), z: q2(c.bases.red.z), r: q2(c.bases.red.r) }, blue: { x: q2(c.bases.blue.x), z: q2(c.bases.blue.z), r: q2(c.bases.blue.r) } },
+    flags: { red: ctfFlagPayload(c.flags.red), blue: ctfFlagPayload(c.flags.blue) },
+    scores: { red: c.scores.red, blue: c.scores.blue },
+    winner: c.winner,
+  };
+}
+function dropCtfFlag(room, player) {
+  if (!isCtf(room) || !room.ctf || !player) return;
+  for (const team of ['red', 'blue']) {
+    const f = room.ctf.flags[team];
+    if (f.state === 'carried' && f.carrierId === player.id) {
+      f.state = 'dropped'; f.carrierId = null;
+      f.x = num(player.state.x, 0); f.y = num(player.state.y, 0); f.z = num(player.state.z, 0);
+    }
+  }
+}
+function resetCtfFlagHome(room, team) {
+  const f = room.ctf.flags[team]; const b = room.ctf.bases[team];
+  f.state = 'home'; f.carrierId = null; f.x = b.x; f.y = b.y; f.z = b.z;
+}
+function stepCtf(room) {
+  if (!isCtf(room) || !room.ctf) return;
+  const ctf = room.ctf;
+  if (ctf.winner) return; // frozen after win: captures + pickups + returns stop, room stays playable
+  // Safety net: a carrier who died without a kill-path drop still drops at
+  // their last position. Both kill paths drop immediately (see resolveShot).
+  for (const pl of room.players.values()) {
+    if (!pl.alive || num(pl.state.hp, 0) <= 0) dropCtfFlag(room, pl);
+  }
+  for (const pl of room.players.values()) {
+    if (!pl.alive || num(pl.state.hp, 0) <= 0 || (pl.team !== 'red' && pl.team !== 'blue')) continue;
+    const enemyTeam = pl.team === 'red' ? 'blue' : 'red';
+    const px = num(pl.state.x, 0), py = num(pl.state.y, 0), pz = num(pl.state.z, 0);
+    // Return: owner-team player touching their own DROPPED flag sends it home.
+    const ownFlag = ctf.flags[pl.team];
+    if (ownFlag.state === 'dropped'
+      && Math.hypot(px - ownFlag.x, pz - ownFlag.z) <= CTF_RETURN_DIST
+      && Math.abs(py - num(ownFlag.y, 0)) <= 3) {
+      resetCtfFlagHome(room, pl.team);
+    }
+    // Pickup: enemy player touching a home/dropped enemy flag; one flag per player.
+    const carryingAny = ctf.flags.red.carrierId === pl.id || ctf.flags.blue.carrierId === pl.id;
+    const enemyFlag = ctf.flags[enemyTeam];
+    if (!carryingAny && enemyFlag.state !== 'carried') {
+      if (Math.hypot(px - enemyFlag.x, pz - enemyFlag.z) <= CTF_PICKUP_DIST && Math.abs(py - num(enemyFlag.y, 0)) <= 3) {
+        enemyFlag.state = 'carried'; enemyFlag.carrierId = pl.id; // x/y/z keep the pickup point; clients derive the live carrier position from players
+      }
+    }
+    // Capture: carrier in own base radius while OWN flag is home (standard CTF rule).
+    const ef = ctf.flags[enemyTeam];
+    if (ef.state === 'carried' && ef.carrierId === pl.id && ctf.flags[pl.team].state === 'home') {
+      const base = ctf.bases[pl.team];
+      if (Math.hypot(px - base.x, pz - base.z) <= base.r) {
+        ctf.scores[pl.team] += 1;
+        broadcastEvent(room, { kind: 'ctf_capture', team: pl.team, scores: { red: ctf.scores.red, blue: ctf.scores.blue }, by: pl.id });
+        resetCtfFlagHome(room, enemyTeam);
+        if (ctf.scores[pl.team] >= CTF_WIN) {
+          ctf.winner = pl.team;
+          if (!ctf.winnerCredited) { // exactly once, mirroring Domination/Hardpoint winnerCredited
+            ctf.winnerCredited = true;
+            for (const p2 of room.players.values()) if (p2.authKey && p2.team === ctf.winner) { creditCareer(p2.authKey, 'wins'); addXp(p2.authKey, 100); }
+          }
+          broadcastEvent(room, { kind: 'ctf_win', winner: ctf.winner, scores: { red: ctf.scores.red, blue: ctf.scores.blue }, by: pl.id });
+          return; // frozen from here: no further pickups/captures this or any later tick
+        }
+      }
+    }
+  }
+}
 function scoreboardRow(pl) {
   return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, tint: sanitizeTint(pl.tint), kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
 }
@@ -912,6 +1046,7 @@ function getOrCreateRoom(mapId, modeId) {
     };
     initDom(room);
     initHp(room);
+    initCtf(room);
     rooms.set(key, room);
   }
   return room;
@@ -981,6 +1116,7 @@ function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefine
 function removeRec(rec, reason = 'leave') {
   const room = rec.room;
   if (!room) return;
+  dropCtfFlag(room, rec); // ctf: a carrier leaving drops the flag at their last position
   room.players.delete(rec.id);
   rec.ws = null;
   if (!room.players.size) rooms.delete(room.key);
@@ -1048,6 +1184,12 @@ function botInput(room, rec) {
   if (target && isHardpoint(room)) {
     // Hardpoint bots mirror Domination: fight only a close visible enemy;
     // otherwise they steer to the ACTIVE hardpoint zone below.
+    const td = Math.hypot(num(target.state.x, 0) - num(st.x, 0), num(target.state.z, 0) - num(st.z, 0));
+    if (td > 45 || !hasLOS(room, eyeOf(st), eyeOf(target.state))) { target = null; bot.targetId = null; }
+  }
+  if (target && isCtf(room)) {
+    // CTF bots mirror Domination/Hardpoint: fight only a close visible
+    // enemy; otherwise the flag-priority steering below takes over.
     const td = Math.hypot(num(target.state.x, 0) - num(st.x, 0), num(target.state.z, 0) - num(st.z, 0));
     if (td > 45 || !hasLOS(room, eyeOf(st), eyeOf(target.state))) { target = null; bot.targetId = null; }
   }
@@ -1120,6 +1262,40 @@ function botInput(room, rec) {
         inp.mz = (Math.abs(dx) < 1.5 && Math.abs(dz) < 1.5) ? 0 : 1; inp.sprint = true;
         return inp;
       }
+    }
+  }
+  // Capture the Flag: priority on each 3-5s / flag-state-change retarget -
+  // carrying -> own base; own flag carried by an enemy -> chase the carrier;
+  // enemy flag dropped -> the drop point; enemy flag home -> the enemy base;
+  // otherwise hold the own base vicinity.
+  if (isCtf(room) && room.ctf && (rec.team === 'red' || rec.team === 'blue')) {
+    const ctf = room.ctf;
+    const enemyTeam = rec.team === 'red' ? 'blue' : 'red';
+    const enemyFlag = ctf.flags[enemyTeam];
+    const ownFlag = ctf.flags[rec.team];
+    const carrying = enemyFlag.state === 'carried' && enemyFlag.carrierId === rec.id;
+    const enemyCarrier = ownFlag.state === 'carried' && ownFlag.carrierId != null ? room.players.get(ownFlag.carrierId) : null;
+    let goal = null;
+    if (carrying) goal = ctf.bases[rec.team];
+    else if (enemyCarrier) goal = { x: num(enemyCarrier.state.x, 0), y: num(enemyCarrier.state.y, 0), z: num(enemyCarrier.state.z, 0) };
+    else if (enemyFlag.state === 'dropped') goal = enemyFlag;
+    else if (enemyFlag.state === 'home') goal = ctf.bases[enemyTeam];
+    else goal = ctf.bases[rec.team]; // enemy flag carried by a teammate: hold own base vicinity
+    if (goal) {
+      const key = `${rec.team}:${ctf.flags.red.state}/${ctf.flags.red.carrierId}|${ctf.flags.blue.state}/${ctf.flags.blue.carrierId}`;
+      if (!bot.wp || bot.ctfKey !== key || now >= (bot.ctfThinkAt || 0)) {
+        bot.wp = { x: goal.x, y: goal.y, z: goal.z };
+        bot.ctfKey = key;
+        bot.ctfThinkAt = now + 60 + Math.floor(Math.random() * 41); // 3-5s
+      } else if (carrying || enemyCarrier || enemyFlag.state === 'dropped') {
+        bot.wp = { x: goal.x, y: goal.y, z: goal.z }; // live goals stay fresh between retargets
+      }
+      const dx = bot.wp.x - num(st.x, 0), dz = bot.wp.z - num(st.z, 0);
+      const desiredYaw = Math.atan2(-dx, -dz);
+      st.yaw += clamp(wrapAngle(desiredYaw - st.yaw), -0.12, 0.12);
+      inp.yaw = st.yaw; inp.pitch = st.pitch;
+      inp.mz = (Math.abs(dx) < 1.5 && Math.abs(dz) < 1.5) ? 0 : 1; inp.sprint = true;
+      return inp;
     }
   }
   const wps = Array.isArray(room.mapDef.waypoints) && room.mapDef.waypoints.length
@@ -1237,6 +1413,7 @@ function resolveShot(room, shooter, input) {
         if (shooter.id !== victim.id) addXp(shooter.authKey, 25);
         creditCareer(victim.authKey, 'deaths');
         victim.respawnAtTick = room.tick + RESPAWN_TICKS;
+        dropCtfFlag(room, victim); // ctf: carrier death drops the flag at the death position
         broadcastEvent(room, {
           kind: 'kill', killer: shooter.id, killerName: shooter.name,
           victim: victim.id, victimName: victim.name,
@@ -1307,6 +1484,7 @@ function resolveShot(room, shooter, input) {
       if (shooter.id !== victim.id) addXp(shooter.authKey, 25);
       creditCareer(victim.authKey, 'deaths');
       victim.respawnAtTick = room.tick + RESPAWN_TICKS;
+        dropCtfFlag(room, victim); // ctf: carrier death drops the flag at the death position
       broadcastEvent(room, {
         kind: 'kill', killer: shooter.id, killerName: shooter.name,
         victim: victim.id, victimName: victim.name,
@@ -1341,6 +1519,7 @@ function stepRoom(room) {
     if (!rec.alive && tick >= rec.respawnAtTick && rec.respawnAtTick > 0) {
       const spawn = pickSpawn(room, rec, rec.team);
       const kills = rec.kills, deaths = rec.deaths;
+      dropCtfFlag(room, rec); // ctf: respawn reset safety net (kill paths already dropped it)
       rec.state = makeSimPlayer(rec.cls, spawn, rec.id, rec.name);
       rec.kills = kills; rec.deaths = deaths;
       rec.alive = true; rec.ammo = magOf(weaponOf(rec.state));
@@ -1378,12 +1557,13 @@ function stepRoom(room) {
     });
     if (rec.history.length > HISTORY_TICKS) rec.history.shift();
     rec.state.hp = clamp(num(rec.state.hp, 100), 0, Math.max(1, num(rec.state.maxHp, 100)));
-    if (rec.alive && rec.state.hp <= 0) { rec.alive = false; rec.respawnAtTick = tick + RESPAWN_TICKS; }
+    if (rec.alive && rec.state.hp <= 0) { rec.alive = false; rec.respawnAtTick = tick + RESPAWN_TICKS; dropCtfFlag(room, rec); }
   }
   stepDomination(room);
   stepHardpoint(room);
+  stepCtf(room);
   // Snapshot broadcast (scoreboard embedded every tick).
-  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room), hp: hpPayload(room) };
+  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room), hp: hpPayload(room), ctf: ctfPayload(room) };
   broadcast(room, snap);
 }
 
@@ -1570,7 +1750,7 @@ wss.on('connection', (ws) => {
       const st = rec.state;
       safeSend(ws, {
         t: 'welcome', id: rec.id, map: room.map, mode: room.mode, cls: rec.cls, tint: rec.tint,
-        team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room),
+        team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room), ctf: ctfPayload(room),
         tickHz: TICK_HZ, tick: room.tick, cap: ROOM_CAP,
         spawn: { x: q2(st.x), y: q2(st.y), z: q2(st.z), yaw: q3(st.yaw) },
         weapon: weaponOf(st).id, hp: isHardpoint(room) ? hpPayload(room) : Math.round(st.hp), maxHp: Math.round(num(st.maxHp, 100)), // hardpoint: hp carries the mode payload per spec (health is in players[self].hp); other modes keep the historical numeric hp
