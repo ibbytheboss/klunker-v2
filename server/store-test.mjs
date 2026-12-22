@@ -1,4 +1,4 @@
-// store-test.mjs — proof for the env-gated external durable store (1.2.0-candidate).
+// store-test.mjs — proof for the env-gated external durable store (version assertions).
 //   node store-test.mjs        (after: npm install --omit=dev)
 //
 // Spins up a LOCAL mock KV implementing the contract KLUNKER_STORE_URL
@@ -162,7 +162,7 @@ async function main() {
     const dbA = path.join(tmp, 'a', 'career.json');
     let child = startServer(portA, dbA, { KLUNKER_STORE_URL: mock.url });
     let health = await waitHealth(`http://127.0.0.1:${portA}`, h => h.durableLoaded === true && h.externalLoaded === true);
-    assertPass(health.service.includes('1.3.0'), 'A1 version is 1.3.0', health.service);
+    assertPass(health.service.includes('1.4.0'), 'A1 version is 1.4.0', health.service);
     assertPass(health.externalStore === true && health.durableStore === 'external', 'A2 health reports external store', JSON.stringify({ externalStore: health.externalStore, durableStore: health.durableStore }));
 
     const seededLogin = await postJson(`http://127.0.0.1:${portA}`, '/login', { name: SEED_NAME, password: SEED_PW });
@@ -232,7 +232,7 @@ async function main() {
     child = startServer(portD, dbD, {});
     health = await waitHealth(`http://127.0.0.1:${portD}`, h => h.durableLoaded === true);
     assertPass(health.externalStore === false && health.durableStore === 'local-file', 'D1 env-unset: local-file mode flags', JSON.stringify({ externalStore: health.externalStore, durableStore: health.durableStore }));
-    assertPass(health.service.includes('1.3.0'), 'D2 env-unset version string', health.service);
+    assertPass(health.service.includes('1.4.0'), 'D2 env-unset version string', health.service);
     const regD = await postJson(`http://127.0.0.1:${portD}`, '/register', { name: 'LocalAce', password: PASSWORD });
     assertPass(regD.status === 200 && regD.body.token, 'D3 env-unset register works', `status=${regD.status}`);
     const dupD = await postJson(`http://127.0.0.1:${portD}`, '/register', { name: 'LocalAce', password: PASSWORD });
