@@ -49,6 +49,31 @@
 //   at the 24-player cap (rejected with error 'team_balance_full' —
 //   unreachable while bot fill + assignment keep the room balanced).
 //
+// DOMINATION MODE (additive; join with mode:'domination'):
+//   Red/blue teams exactly as TEAMS (pickTeam balance, friendly fire OFF,
+//   bots enemy-only). Three zones A (west), B (centre), C (east), radius 6m,
+//   derived from the map's waypoint bounds (x at 20%/50%/80% of the range,
+//   z at the range midpoint) and snapped to the nearest waypoint, kept at
+//   that waypoint's x/y/z (ground/support height of the waypoint). Capture
+//   is server-authoritative 20Hz: a team's alive players inside radius
+//   (horizontal distance) contest the zone; the sole team inside — or the
+//   nearer team when both are inside but neither is within 2m of the zone
+//   centre — progresses captureTeam from 0..1 over 1.5s, then flips owner.
+//   CONTESTED rule: when both teams are inside AND either team's nearest
+//   alive player is within 2m of the centre, capture REGRESSES at the same
+//   1/1.5s rate toward 0 (owner unchanged, captureTeam cleared at 0) — it
+//   never flips while contested. With nobody inside, progress also decays
+//   at that rate. Each owned zone scores 1 pt/sec for its owner; first team
+//   to KLUNKER_DOM_WIN (default 100, env seam for tests only) wins: the
+//   server emits {t:'event',kind:'domination_win',winner,scores} exactly
+//   once and FREEZES scoring and capture from then on (room stays playable,
+//   kills/chat of movement continue, scores/zones no longer change).
+//   Broadcast additively: welcome and every snap gain
+//   dom:{mode:'domination',zones:[{id,x,z,r,owner,progress,captureTeam}],
+//   scores:{red,blue},winner}; outside domination dom is null on both.
+//   Domination bots with no close visible enemy retarget the nearest
+//   unowned/enemy zone (re-picked every 3-5s) via waypoint steering.
+////
 // SIM ADAPTER (the seam with the parallel sim build):
 //   import { createPlayer, stepPlayer, WEAPONS, tryShoot } from './sim.js'
 //   The real sim.js (../klunker-v2-sim/sim.js) is copied beside this file.
@@ -77,7 +102,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.2.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.3.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -91,7 +116,10 @@ const REWIND_MAX_TICKS = 10;       // 500 ms hard clamp on lag rewind
 const WORLD_BOUND = 250;
 const HEARTBEAT_MS = 15000;
 const STALE_INPUT_MS = 300;
-const TEAM_MODES = new Set(['teams']); // modes with red/blue teams + friendly fire OFF
+const TEAM_MODES = new Set(['teams', 'domination']); // modes with red/blue teams + friendly fire OFF
+const DOM_WIN = Math.max(1, intEnv('KLUNKER_DOM_WIN', 100)); // domination win score (default 100; env seam for tests)
+const DOM_RADIUS = 6;
+const DOM_CAPTURE_TICKS = Math.max(1, Math.round(1.5 / TICK_DT)); // 1.5s at 20Hz = 30 ticks
 const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'ctf', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams')
 
 function intEnv(name, dflt) { const n = parseInt(process.env[name] || '', 10); return Number.isFinite(n) ? n : dflt; }
@@ -657,6 +685,80 @@ function roomTeamScore(room) {
   }
   return out;
 }
+function isDomination(room) { return !!(room && room.mode === 'domination'); }
+function domZonesForMap(mapDef) {
+  const src = (Array.isArray(mapDef.waypoints) && mapDef.waypoints.length) ? mapDef.waypoints
+    : (Array.isArray(mapDef.spawns) && mapDef.spawns.length) ? mapDef.spawns : [{ x: 0, y: 0, z: 0 }];
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const w of src) { const x = num(w.x, 0), z = num(w.z, 0); if (x < minX) minX = x; if (x > maxX) maxX = x; if (z < minZ) minZ = z; if (z > maxZ) maxZ = z; }
+  if (!Number.isFinite(minX)) { minX = maxX = minZ = maxZ = 0; }
+  const midZ = (minZ + maxZ) / 2;
+  const targets = [0.2, 0.5, 0.8].map((f) => ({ x: minX + (maxX - minX) * f, z: midZ }));
+  const used = new Set();
+  return ['A', 'B', 'C'].map((id, i) => {
+    let best = null, bestD = Infinity, bestIdx = -1;
+    src.forEach((w, idx) => {
+      if (used.has(idx)) return;
+      const d = (num(w.x, 0) - targets[i].x) ** 2 + (num(w.z, 0) - targets[i].z) ** 2;
+      if (d < bestD) { bestD = d; best = w; bestIdx = idx; }
+    });
+    if (bestIdx >= 0) used.add(bestIdx);
+    const w = best || targets[i];
+    return { id, x: num(w.x, targets[i].x), y: num(w.y, 0), z: num(w.z, targets[i].z), r: DOM_RADIUS, owner: null, progress: 0, captureTeam: null };
+  });
+}
+function initDom(room) {
+  if (!isDomination(room)) { room.dom = null; return; }
+  room.dom = { zones: domZonesForMap(room.mapDef), scores: { red: 0, blue: 0 }, winner: null };
+}
+function domPayload(room) {
+  if (!isDomination(room) || !room.dom) return null;
+  return {
+    mode: 'domination',
+    zones: room.dom.zones.map((z) => ({ id: z.id, x: q2(z.x), z: q2(z.z), r: q2(z.r), owner: z.owner, progress: q3(clamp(z.progress, 0, 1)), captureTeam: z.captureTeam })),
+    scores: { red: q2(room.dom.scores.red), blue: q2(room.dom.scores.blue) },
+    winner: room.dom.winner,
+  };
+}
+function stepDomination(room) {
+  if (!isDomination(room) || !room.dom) return;
+  const dom = room.dom;
+  if (dom.winner) return; // frozen after win: scoring + capture stop, room stays playable
+  const decay = 1 / DOM_CAPTURE_TICKS;
+  for (const zone of dom.zones) {
+    let nRed = 0, nBlue = 0, nearRed = Infinity, nearBlue = Infinity;
+    for (const pl of room.players.values()) {
+      if (!pl.alive || num(pl.state.hp, 0) <= 0 || (pl.team !== 'red' && pl.team !== 'blue')) continue;
+      const d = Math.hypot(num(pl.state.x, 0) - zone.x, num(pl.state.z, 0) - zone.z);
+      if (d > zone.r) continue;
+      if (pl.team === 'red') { nRed += 1; if (d < nearRed) nearRed = d; } else { nBlue += 1; if (d < nearBlue) nearBlue = d; }
+    }
+    const contested = nRed > 0 && nBlue > 0 && (nearRed <= 2 || nearBlue <= 2);
+    if (contested) {
+      zone.progress = Math.max(0, zone.progress - decay);
+      if (zone.progress <= 0) zone.captureTeam = null;
+      continue;
+    }
+    let team = null;
+    if (nRed > 0 && nBlue === 0) team = 'red';
+    else if (nBlue > 0 && nRed === 0) team = 'blue';
+    else if (nRed > 0 && nBlue > 0) team = nearRed <= nearBlue ? 'red' : 'blue'; // nearer team progresses
+    if (!team) {
+      zone.progress = Math.max(0, zone.progress - decay);
+      if (zone.progress <= 0) zone.captureTeam = null;
+      continue;
+    }
+    if (zone.owner === team) { zone.progress = 0; zone.captureTeam = null; continue; }
+    if (zone.captureTeam !== team) { zone.captureTeam = team; zone.progress = 0; }
+    zone.progress += decay;
+    if (zone.progress >= 1) { zone.owner = team; zone.progress = 0; zone.captureTeam = null; }
+  }
+  for (const zone of dom.zones) if (zone.owner === 'red' || zone.owner === 'blue') dom.scores[zone.owner] += TICK_DT; // 1 pt/sec/zone
+  if (dom.scores.red >= DOM_WIN || dom.scores.blue >= DOM_WIN) {
+    dom.winner = dom.scores.red === dom.scores.blue ? (dom.scores.red >= dom.scores.blue ? 'red' : 'blue') : (dom.scores.red > dom.scores.blue ? 'red' : 'blue');
+    broadcastEvent(room, { kind: 'domination_win', winner: dom.winner, scores: { red: q2(dom.scores.red), blue: q2(dom.scores.blue) } });
+  }
+}
 function scoreboardRow(pl) {
   return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
 }
@@ -681,6 +783,7 @@ function getOrCreateRoom(mapId, modeId) {
       teamSeed: hash31(key), // seeded tie-break state for team assignment
       startedAt: Date.now(),
     };
+    initDom(room);
     rooms.set(key, room);
   }
   return room;
@@ -807,6 +910,12 @@ function botInput(room, rec) {
     target = aliveEnemies[0];
     bot.targetId = target.id;
   }
+  if (target && isDomination(room)) {
+    // Domination bots fight only a close visible enemy; otherwise they
+    // retarget zones below (FFA/Teams bots keep the historical behaviour).
+    const td = Math.hypot(num(target.state.x, 0) - num(st.x, 0), num(target.state.z, 0) - num(st.z, 0));
+    if (td > 45 || !hasLOS(room, eyeOf(st), eyeOf(target.state))) { target = null; bot.targetId = null; }
+  }
   if (target && now >= bot.thinkAt) {
     bot.thinkAt = now + 10; // re-strafe every 0.5 s
     bot.strafeDir = Math.random() < 0.5 ? -1 : 1;
@@ -832,6 +941,30 @@ function botInput(room, rec) {
     return inp;
   }
   // No visible/located enemy: roam waypoints (loop a shuffled-ish pick).
+  // Domination: head for the nearest unowned/enemy zone instead, re-picked
+  // every 3-5s (60-100 ticks) or once the current zone is friendly-held.
+  if (isDomination(room) && room.dom) {
+    const atZone = bot.wp && Math.abs(num(st.x, 0) - bot.wp.x) < 1.5 && Math.abs(num(st.z, 0) - bot.wp.z) < 1.5;
+    const curZone = bot.domZoneId ? room.dom.zones.find((z) => z.id === bot.domZoneId) : null;
+    if (!curZone || now >= (bot.domThinkAt || 0) || (atZone && curZone.owner === rec.team)) {
+      let bestZone = null, bestD = Infinity;
+      for (const z of room.dom.zones) {
+        if (z.owner === rec.team) continue;
+        const d = (z.x - num(st.x, 0)) ** 2 + (z.z - num(st.z, 0)) ** 2;
+        if (d < bestD) { bestD = d; bestZone = z; }
+      }
+      if (bestZone) { bot.domZoneId = bestZone.id; bot.wp = { x: bestZone.x, y: bestZone.y, z: bestZone.z }; }
+      bot.domThinkAt = now + 60 + Math.floor(Math.random() * 41); // 3-5s
+    }
+    if (bot.wp) {
+      const dx = bot.wp.x - num(st.x, 0), dz = bot.wp.z - num(st.z, 0);
+      const desiredYaw = Math.atan2(-dx, -dz);
+      st.yaw += clamp(wrapAngle(desiredYaw - st.yaw), -0.12, 0.12);
+      inp.yaw = st.yaw; inp.pitch = st.pitch;
+      inp.mz = (Math.abs(dx) < 1.5 && Math.abs(dz) < 1.5) ? 0 : 1; inp.sprint = true;
+      return inp;
+    }
+  }
   const wps = Array.isArray(room.mapDef.waypoints) && room.mapDef.waypoints.length
     ? room.mapDef.waypoints : [{ x: 0, y: 0, z: 0 }];
   if (!bot.wp || (Math.abs(num(st.x, 0) - bot.wp.x) < 1.5 && Math.abs(num(st.z, 0) - bot.wp.z) < 1.5)) {
@@ -1087,8 +1220,9 @@ function stepRoom(room) {
     rec.state.hp = clamp(num(rec.state.hp, 100), 0, Math.max(1, num(rec.state.maxHp, 100)));
     if (rec.alive && rec.state.hp <= 0) { rec.alive = false; rec.respawnAtTick = tick + RESPAWN_TICKS; }
   }
+  stepDomination(room);
   // Snapshot broadcast (scoreboard embedded every tick).
-  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room) };
+  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room) };
   broadcast(room, snap);
 }
 
@@ -1275,7 +1409,7 @@ wss.on('connection', (ws) => {
       const st = rec.state;
       safeSend(ws, {
         t: 'welcome', id: rec.id, map: room.map, mode: room.mode, cls: rec.cls,
-        team: rec.team ?? null, teams: roomTeamScore(room),
+        team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room),
         tickHz: TICK_HZ, tick: room.tick, cap: ROOM_CAP,
         spawn: { x: q2(st.x), y: q2(st.y), z: q2(st.z), yaw: q3(st.yaw) },
         weapon: weaponOf(st).id, hp: Math.round(st.hp), maxHp: Math.round(num(st.maxHp, 100)),
