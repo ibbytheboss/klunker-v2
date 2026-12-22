@@ -93,6 +93,8 @@ const CSS = `
 .kl-minimap{position:absolute;top:16px;left:16px;padding:6px}
 .kl-minimap canvas{display:block;border-radius:9px;background:#070b12}
 .kl-vignette{position:absolute;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,transparent 52%,rgba(220,20,40,.55) 100%)}
+.kl-dom{position:absolute;top:16px;left:196px;padding:7px 10px;display:flex;gap:10px;align-items:center;font:700 12px system-ui;color:#cbd5e1}
+.kl-dom b.r{color:#f87171}.kl-dom b.b{color:#38bdf8}.kl-dom.winner{outline:2px solid #fff}
 .kl-scoreboard{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,92vw);max-height:80vh;overflow:auto;padding:18px 20px;pointer-events:none}
 .kl-sb-title{text-align:center;font-weight:900;letter-spacing:.28em;font-size:15px;margin-bottom:10px;color:#67e8f9}
 .kl-sb-team{margin:10px 0 5px;font-size:11px;font-weight:900;letter-spacing:.24em;color:#f0abfc}
@@ -151,7 +153,8 @@ export function createUI(root, onPlay, options = {}) {
     <div class="kl-sec">Map</div><div class="kl-chips" role="radiogroup" aria-label="Map"></div>
     <div class="kl-sec">Mode</div><div class="kl-seg" role="group" aria-label="Mode">
       <button type="button" class="kl-seg-btn kl-selected" data-mode="ffa" aria-pressed="true">FFA</button>
-      <button type="button" class="kl-seg-btn" data-mode="teams" aria-pressed="false">TEAMS</button></div>
+      <button type="button" class="kl-seg-btn" data-mode="teams" aria-pressed="false">TEAMS</button>
+      <button type="button" class="kl-seg-btn" data-mode="domination" aria-pressed="false">DOMINATION</button></div>
     <div class="kl-sec">Settings</div><div class="kl-settings">
       <label class="kl-set">Sensitivity <span><output class="kl-sens-val">1.0</output></span><input type="range" class="kl-sens" min="0.1" max="5" step="0.1" value="1.0"></label>
       <label class="kl-set">FOV <span><output class="kl-fov-val">100</output></span><input type="range" class="kl-fov" min="60" max="120" step="1" value="100"></label>
@@ -165,6 +168,7 @@ export function createUI(root, onPlay, options = {}) {
   hud.innerHTML = `
     <div class="kl-vignette"></div>
     <div class="kl-minimap kl-glass kl-fade-dead"><canvas width="168" height="168"></canvas></div>
+    <div class="kl-dom kl-glass kl-fade-dead kl-hidden"></div>
     <div class="kl-killfeed kl-fade-dead"></div>
     <div class="kl-crosshair kl-fade-dead"><i class="kl-ch kl-ch-t"></i><i class="kl-ch kl-ch-b"></i><i class="kl-ch kl-ch-l"></i><i class="kl-ch kl-ch-r"></i><i class="kl-ch kl-ch-dot"></i></div>
     <div class="kl-hitmarker"><i></i><i></i></div>
@@ -244,7 +248,7 @@ export function createUI(root, onPlay, options = {}) {
   const vignette = q('.kl-vignette'), hpFill = q('.kl-hp-fill'), hpNum = q('.kl-hp-num'), hpBox = q('.kl-bottom-left');
   const ammoEl = q('.kl-ammo'), reloadEl = q('.kl-reload'), crosshair = q('.kl-crosshair'), hitmarker = q('.kl-hitmarker');
   const feedEl = q('.kl-killfeed'), sbEl = q('.kl-scoreboard'), respawnEl = q('.kl-respawn'), respawnN = q('.kl-respawn-n');
-  const annEl = q('.kl-announce'), canvas = q('.kl-minimap canvas');
+  const annEl = q('.kl-announce'), canvas = q('.kl-minimap canvas'), domEl = q('.kl-dom');
   const ctx = canvas && canvas.getContext ? canvas.getContext('2d') : null;
 
   function renderVignette() { if (vignette) vignette.style.opacity = String(clamp(Math.max(dmg, lowAlpha), 0, 1)); }
@@ -274,7 +278,7 @@ export function createUI(root, onPlay, options = {}) {
     setTimeout(() => { if (line.parentNode) line.parentNode.removeChild(line); }, 4000);
   }
   function isTDM() {
-    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams') return true;
+    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams' || teamMode === 'domination') return true;
     if (!lastPlayers) return false;
     const teams = new Set(lastPlayers.map((p) => normTeam(p && p.team)).filter((t) => t != null));
     return teams.size > 1;
@@ -312,6 +316,14 @@ export function createUI(root, onPlay, options = {}) {
     ctx.strokeStyle = 'rgba(34,211,238,.5)'; ctx.lineWidth = 1; ctx.strokeRect(4, 4, W - 8, H - 8);
     ctx.strokeStyle = 'rgba(255,255,255,.06)';
     for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo((W / 4) * i, 0); ctx.lineTo((W / 4) * i, H); ctx.moveTo(0, (H / 4) * i); ctx.lineTo(W, (H / 4) * i); ctx.stroke(); }
+    (mm.zones || []).forEach((z) => {
+      const x = clamp(((z.x - minX) / rx) * W, 0, W), y = clamp(((z.z - minZ) / rz) * H, 0, H);
+      const rr = Math.max(4, ((z.r || 6) / rx) * W);
+      ctx.strokeStyle = z.owner === 'red' ? '#f87171' : z.owner === 'blue' ? '#38bdf8' : 'rgba(226,232,240,.75)';
+      ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(x, y, rr, 0, 6.283); ctx.stroke();
+      if (z.captureTeam) { ctx.beginPath(); ctx.arc(x, y, rr, -1.571, -1.571 + 6.283 * clamp(Number(z.progress) || 0, 0, 1)); ctx.stroke(); }
+      ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText(z.id || '', x, y + 3);
+    });
     (mm.dots || []).forEach((d) => {
       const x = clamp(((d.x - minX) / rx) * W, 0, W), y = clamp(((d.z - minZ) / rz) * H, 0, H);
       const t = normTeam(d.team);
@@ -338,6 +350,15 @@ export function createUI(root, onPlay, options = {}) {
     annEl.classList.add('kl-show');
     clearTimeout(annTimer);
     annTimer = setTimeout(() => { annEl.classList.remove('kl-show'); annKey = ''; }, 2600);
+  }
+  function renderDom(dom) {
+    if (!domEl) return;
+    if (!dom) { domEl.classList.add('kl-hidden'); domEl.innerHTML = ''; return; }
+    const sc = dom.scores || { red: 0, blue: 0 };
+    const zs = (dom.zones || []).map((z) => `${esc(z.id)}:${z.owner === 'red' ? 'R' : z.owner === 'blue' ? 'B' : '-'}`).join(' ');
+    domEl.innerHTML = `<b class="r">RED ${Math.floor(Number(sc.red) || 0)}</b><span>${zs}</span><b class="b">BLUE ${Math.floor(Number(sc.blue) || 0)}</b>` + (dom.winner ? `<span>WINNER ${esc(String(dom.winner).toUpperCase())}</span>` : '');
+    domEl.classList.toggle('kl-hidden', false);
+    domEl.classList.toggle('winner', !!dom.winner);
   }
   function update(state) {
     if (!state || typeof state !== 'object' || destroyed) return;
@@ -366,6 +387,7 @@ export function createUI(root, onPlay, options = {}) {
     if ('teamMode' in state) teamMode = state.teamMode;
     if ('selfName' in state) selfName = state.selfName || '';
     if ('players' in state && Array.isArray(state.players)) { lastPlayers = state.players; if (sbVisible) renderScoreboard(); }
+    if ('dom' in state) renderDom(state.dom);
     if ('minimap' in state && state.minimap) drawMinimap(state.minimap);
     if ('announcement' in state && state.announcement) showAnnouncement(state.announcement);
     renderVignette();
