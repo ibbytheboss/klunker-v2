@@ -126,6 +126,38 @@
 //   scores:{red,blue},winner}; outside ctf ctf is null on both, dom stays
 //   pure null and snap hp stays null in ctf rooms. 'ctf' was verified
 //   unused on welcome/snap before use (no collision, unlike 'hp').
+// INFECTION MODE (additive; join with mode:'infected', alias 'infection'):
+//   NOT a red/blue team mode: every player carries an explicit boolean
+//   rec.infected (false = survivor); team stays null and pickTeam is never
+//   consulted. Seed rule: the FIRST HUMAN to join an infected room becomes
+//   the first infected (exactly one, room.infSeeded), IF the round has not
+//   started/won; every later joiner (incl. late joiners while live) is a
+//   survivor, never instantly infected. Bots fill after humans, so a bot is
+//   seeded only if it somehow precedes any human — createRec seeds humans
+//   only. An alive infected within 2.0m XZ and |dy| <= 2 of an alive
+//   survivor CONVERTS them on touch (instant, server step; side flips,
+//   position/class kept, no kill/death and NO xp/kill credit for the
+//   converter — conversion replaces the kill credit in both shot paths,
+//   whose infected-shooter branches are suppressed wholesale). Infected
+//   fire input is ignored server-side (no pellets, no ammo) and same-side
+//   (infected-vs-infected, survivor-vs-survivor) fire is OFF in both
+//   resolveShot paths; survivor guns damage infected normally. Round timer
+//   KLUNKER_INFECTED_ROUND_SEC (default 180, clamped [1,3600] like HP
+//   rotate): survivors win when it expires with >=1 survivor alive;
+//   infected win immediately when the survivor side reaches 0. Exactly one
+//   {t:'event',kind:'infected_win',winner:'survivors'|'infected',scores}
+//   then conversions, the timer and scoring FREEZE (room stays playable,
+//   respawns keep their side); signed-in players on the winning side are
+//   credited wins+1/xp+100 exactly once inside inf.winnerCredited.
+//   Broadcast additively: welcome and every snap gain
+//   inf:{mode:'infected',infectedIds,infectedCount,survivors,
+//   roundEndsInSec,winner,scores:{survivors,infected}} — null outside
+//   infected rooms, where dom stays null, snap hp stays null, ctf stays
+//   null and welcome hp stays numeric health. 'inf' was verified unused on
+//   welcome/snap before use (no collision, unlike 'hp'). Snapshot player
+//   and scoreboard rows gain additive inf:true/false (false outside).
+//   Infected bots suppress fire and steer to the nearest survivor;
+//   survivor bots target infected as enemies (same-side filtered).
 //   CTF bots (server botInput only, gated on ctf): priority on each
 //   3-5s/state-change retarget - carrying -> own base; own flag carried
 //   by an enemy -> chase the carrier; enemy flag dropped -> the drop
@@ -160,7 +192,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.9.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.10.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -180,12 +212,15 @@ const HP_WIN = Math.max(1, intEnv('KLUNKER_HP_WIN', 100)); // hardpoint win scor
 const HP_ROTATE_SEC = (() => { const n = num(process.env.KLUNKER_HP_ROTATE_SEC, 30); return Number.isFinite(n) && n >= 1 ? Math.min(3600, n) : 30; })(); // hardpoint rotation interval (default 30s; env seam for tests only, sane-clamped)
 const HP_ROTATE_TICKS = Math.max(1, Math.round(HP_ROTATE_SEC / TICK_DT)); // rotation interval in ticks
 const CTF_WIN = Math.max(1, intEnv('KLUNKER_CTF_WIN', 3)); // capture-the-flag win score (default 3; env seam for tests only)
+const INFECTED_ROUND_SEC = (() => { const n = num(process.env.KLUNKER_INFECTED_ROUND_SEC, 180); return Number.isFinite(n) && n >= 1 ? Math.min(3600, n) : 180; })(); // infection round length (default 180s; env seam for tests only, clamped like HP rotate)
+const INFECTED_ROUND_TICKS = Math.max(1, Math.round(INFECTED_ROUND_SEC / TICK_DT));
+const INFECTED_CONVERT_DIST = 2.0; // touch-conversion radius (m, XZ; |dy| <= 2 also required)
 const CTF_RADIUS = 6; // base capture radius (m, XZ)
 const CTF_PICKUP_DIST = 2.5; // enemy flag pickup radius (m, XZ; |dy| <= 3 also required)
 const CTF_RETURN_DIST = 3; // own dropped-flag return radius (m, XZ; |dy| <= 3 also required)
 const DOM_RADIUS = 6;
 const DOM_CAPTURE_TICKS = Math.max(1, Math.round(1.5 / TICK_DT)); // 1.5s at 20Hz = 30 ticks
-const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'hardpoint', 'hp', 'ctf', 'capture', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams', 'hp' aliases to 'hardpoint', 'capture' aliases to 'ctf')
+const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'hardpoint', 'hp', 'ctf', 'capture', 'infected', 'infection', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams', 'hp' aliases to 'hardpoint', 'capture' aliases to 'ctf', 'infection' aliases to 'infected')
 // Loadout tints (additive, cosmetic only): join may carry {tint} as a palette INDEX.
 // Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
 const TINT_PALETTE = [0x5a6b4a, 0xe05545, 0x3f8fe0, 0x51b06a, 0xe0a93f, 0x9a6ae0, 0x3fc9b8, 0xd96aa8];
@@ -731,6 +766,7 @@ function normalizeModeId(v) {
   if (s === 'tdm' || s === 'team') return 'teams'; // lobby alias -> canonical mode
   if (s === 'hp') return 'hardpoint'; // lobby alias -> canonical mode
   if (s === 'capture') return 'ctf'; // lobby alias -> canonical mode
+  if (s === 'infection') return 'infected'; // lobby alias -> canonical mode
   return s; // unknown modes keep their historical pass-through room keying
 }
 function teamCounts(room) {
@@ -1020,8 +1056,77 @@ function stepCtf(room) {
     }
   }
 }
+function isInfected(room) { return !!(room && room.mode === 'infected'); }
+function infSameSide(room, a, b) {
+  return !!(isInfected(room) && a && b && !!a.infected === !!b.infected);
+}
+function initInf(room) {
+  if (!isInfected(room)) { room.inf = null; return; }
+  room.inf = { winner: null, winnerCredited: false, endsAtTick: INFECTED_ROUND_TICKS, frozenScores: null };
+  room.infSeeded = false; // flips true when the first human joiner is seeded below
+  room.infHadSurvivor = false; // flips true when the first survivor joins (guards the 0-survivor win before anyone else has joined)
+}
+function infCounts(room) {
+  let infected = 0;
+  for (const pl of room.players.values()) if (pl.infected) infected += 1;
+  return { infected, survivors: room.players.size - infected };
+}
+function infPayload(room) {
+  if (!isInfected(room) || !room.inf) return null;
+  const inf = room.inf;
+  const c = infCounts(room);
+  return {
+    mode: 'infected',
+    infectedIds: [...room.players.values()].filter((pl) => pl.infected).map((pl) => pl.id).sort((a, b) => a - b),
+    infectedCount: c.infected,
+    survivors: c.survivors,
+    roundEndsInSec: inf.winner ? 0 : q2(Math.max(0, (inf.endsAtTick - room.tick) * TICK_DT)),
+    winner: inf.winner,
+    scores: inf.frozenScores ? { ...inf.frozenScores } : { survivors: c.survivors, infected: c.infected },
+  };
+}
+function infWin(room, winner) {
+  const inf = room.inf;
+  if (!inf || inf.winner) return;
+  inf.winner = winner;
+  const c = infCounts(room);
+  inf.frozenScores = { survivors: c.survivors, infected: c.infected };
+  if (!inf.winnerCredited) { // exactly once, mirroring Domination/Hardpoint/CTF winnerCredited
+    inf.winnerCredited = true;
+    for (const pl of room.players.values()) if (pl.authKey && !!pl.infected === (winner === 'infected')) { creditCareer(pl.authKey, 'wins'); addXp(pl.authKey, 100); }
+  }
+  broadcastEvent(room, { kind: 'infected_win', winner, scores: { ...inf.frozenScores } });
+}
+function stepInfected(room) {
+  if (!isInfected(room) || !room.inf) return;
+  const inf = room.inf;
+  if (inf.winner) return; // frozen after win: conversions + timer + scoring stop, room stays playable
+  // Touch conversion (instant, once per flip). A flipped victim is infected
+  // immediately, so no second converter can re-convert them this tick.
+  for (const src of [...room.players.values()]) {
+    if (!src.infected || !src.alive || num(src.state.hp, 0) <= 0) continue;
+    for (const victim of [...room.players.values()]) {
+      if (victim.infected || !victim.alive || num(victim.state.hp, 0) <= 0) continue;
+      const dx = num(victim.state.x, 0) - num(src.state.x, 0);
+      const dz = num(victim.state.z, 0) - num(src.state.z, 0);
+      const dy = Math.abs(num(victim.state.y, 0) - num(src.state.y, 0));
+      if (Math.hypot(dx, dz) <= INFECTED_CONVERT_DIST && dy <= 2) {
+        victim.infected = true; // keeps position/class; no kill/death, no credit for the converter
+        const c = infCounts(room);
+        broadcastEvent(room, { kind: 'infected_convert', victim: victim.id, by: src.id, survivors: c.survivors, infectedCount: c.infected });
+      }
+    }
+  }
+  const c = infCounts(room);
+  if (room.infSeeded && room.infHadSurvivor && c.infected >= 1 && c.survivors === 0) { infWin(room, 'infected'); return; } // HadSurvivor guard: the lone seeded infected alone at room birth is not a win
+  if (room.tick >= inf.endsAtTick) {
+    let aliveSurvivors = 0;
+    for (const pl of room.players.values()) if (!pl.infected && pl.alive && num(pl.state.hp, 0) > 0) aliveSurvivors += 1;
+    infWin(room, aliveSurvivors >= 1 ? 'survivors' : 'infected'); // expiry with no live survivor (all awaiting respawn) falls to infected
+  }
+}
 function scoreboardRow(pl) {
-  return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, tint: sanitizeTint(pl.tint), kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
+  return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, inf: !!(pl.room && isInfected(pl.room) && pl.infected), tint: sanitizeTint(pl.tint), kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
 }
 
 // ------------------------------------------------------------------ rooms --
@@ -1047,6 +1152,7 @@ function getOrCreateRoom(mapId, modeId) {
     initDom(room);
     initHp(room);
     initCtf(room);
+    initInf(room);
     rooms.set(key, room);
   }
   return room;
@@ -1097,6 +1203,7 @@ function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefine
     isBot: !!isBot, ws: ws || null, room,
     authKey: authKey || null, // normalized account key when signed in, else null (guest/bot)
     team: assignedTeam, // 'red'|'blue' in team modes, null in FFA (see pickTeam)
+    infected: false, // infection mode side (false = survivor); seeded for the first human joiner below
     tint: sanitizeTint(tint), // palette index 0..7; bots overwritten round-robin in ensureBots; never persisted per-account
     state: null,
     input: null, lastInputAt: Date.now(), lastInputSeq: -1,
@@ -1110,6 +1217,14 @@ function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefine
   resetPlayerState(rec, spawn);
   rec.history.length = 0;
   room.players.set(id, rec);
+  // Infection seed: exactly one infected, deterministically the first HUMAN
+  // to join an infected room before the round is won. Later joiners (and
+  // bots, which fill after humans) are survivors. No Math.random involved.
+  if (isInfected(room) && !isBot && !room.infSeeded && !(room.inf && room.inf.winner)) {
+    rec.infected = true;
+    room.infSeeded = true;
+  }
+  if (isInfected(room) && !rec.infected) room.infHadSurvivor = true;
   return rec;
 }
 
@@ -1143,7 +1258,7 @@ function broadcastEvent(room, ev, exceptId = null) {
 function snapshotPlayer(pl) {
   const st = pl.state;
   return {
-    id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, tint: sanitizeTint(pl.tint),
+    id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, inf: !!(pl.room && isInfected(pl.room) && pl.infected), tint: sanitizeTint(pl.tint),
     x: q2(st.x), y: q2(st.y), z: q2(st.z),
     yaw: q3(st.yaw), pitch: q3(st.pitch),
     hp: Math.max(0, Math.round(pl.state.hp)), maxHp: Math.max(1, Math.round(num(st.maxHp, 100))),
@@ -1168,7 +1283,7 @@ function botInput(room, rec) {
   const st = rec.state;
   const now = room.tick;
   const inp = { mx: 0, mz: 0, jump: false, crouch: false, sprint: false, yaw: st.yaw, pitch: 0, fire: false, ads: false, reload: false };
-  const aliveEnemies = [...room.players.values()].filter(p => p.id !== rec.id && p.alive && num(p.state.hp, 0) > 0 && !isFriendlyFire(room, rec, p));
+  const aliveEnemies = [...room.players.values()].filter(p => p.id !== rec.id && p.alive && num(p.state.hp, 0) > 0 && !isFriendlyFire(room, rec, p) && !infSameSide(room, rec, p)); // infection: opposite side only (survivors fall through to the historical behaviour below)
   let target = aliveEnemies.find(p => p.id === bot.targetId) || null;
   if (!target && aliveEnemies.length) {
     aliveEnemies.sort((a, b) => dist2(st, a.state) - dist2(st, b.state));
@@ -1213,6 +1328,7 @@ function botInput(room, rec) {
     inp.mx = bot.strafeDir * (d < 20 ? 0.8 : 0.3);
     inp.sprint = d > 18;
     inp.fire = d < 45 && hasLOS(room, eyeOf(st), eyeOf(ts));
+    if (isInfected(room) && rec.infected) { inp.fire = false; inp.ads = false; inp.mz = 1; inp.sprint = true; } // infected bots: no guns, close to melee/touch range (target loop above keeps steering at them)
     // Burst weapons (burstrifle) latch in the sim until the trigger is
     // released, mirroring semi: a bot holding fire forever would shoot one
     // burst per engagement. Pulse the trigger off for one tick after each
@@ -1360,6 +1476,7 @@ function rewindState(room, targetTick) {
 function resolveShot(room, shooter, input) {
   const st = shooter.state;
   if (!shooter.alive || num(st.hp, 0) <= 0) return;
+  if (isInfected(room) && shooter.infected) return; // infection: infected have no guns — fire ignored, no pellets, no ammo spend (both paths)
   const w = weaponOf(st);
   const mag = magOf(w);
   const nowSec = room.tick * TICK_DT;
@@ -1406,7 +1523,7 @@ function resolveShot(room, shooter, input) {
       if (!pel || pel.type !== 'hit' || pel.targetId == null) continue;
       const victim = bySimId.get(String(pel.targetId));
       if (!victim || victim.id === shooter.id) continue;
-      if (isFriendlyFire(room, shooter, victim)) continue; // teams: friendly pellet is inert — 0 damage, no hit event
+      if (isFriendlyFire(room, shooter, victim) || infSameSide(room, shooter, victim)) continue; // teams/infection: same-side pellet is inert — 0 damage, no hit event
       const dmg = Math.max(1, Math.round(num(pel.damage, 0)));
       victim.state.hp = Math.max(0, num(victim.state.hp, 100) - dmg);
       shooter.hits += 1;
@@ -1467,7 +1584,7 @@ function resolveShot(room, shooter, input) {
     let best = null;
     for (const pl of room.players.values()) {
       if (pl.id === shooter.id || !pl.alive || num(pl.state.hp, 0) <= 0) continue;
-      if (isFriendlyFire(room, shooter, pl)) continue; // teams: friendlies are not targets (FF off)
+      if (isFriendlyFire(room, shooter, pl) || infSameSide(room, shooter, pl)) continue; // teams/infection: same-side players are not targets (FF off)
       const pos = past.get(pl.id) || pl.state;
       const r = rayVsCapsule(origin, d, { x: num(pos.x, 0), y: num(pos.y, 0), z: num(pos.z, 0) }, num(pos.h, 1.8));
       if (r.t < maxT && r.dist <= 0.55 && (!best || r.t < best.t)) best = { victim: pl, t: r.t, y: r.y, pos };
@@ -1568,8 +1685,9 @@ function stepRoom(room) {
   stepDomination(room);
   stepHardpoint(room);
   stepCtf(room);
+  stepInfected(room);
   // Snapshot broadcast (scoreboard embedded every tick).
-  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room), hp: hpPayload(room), ctf: ctfPayload(room) };
+  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room), dom: domPayload(room), hp: hpPayload(room), ctf: ctfPayload(room), inf: infPayload(room) };
   broadcast(room, snap);
 }
 
@@ -1756,7 +1874,7 @@ wss.on('connection', (ws) => {
       const st = rec.state;
       safeSend(ws, {
         t: 'welcome', id: rec.id, map: room.map, mode: room.mode, cls: rec.cls, tint: rec.tint,
-        team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room), ctf: ctfPayload(room),
+        team: rec.team ?? null, teams: roomTeamScore(room), dom: domPayload(room), ctf: ctfPayload(room), inf: infPayload(room) ?? null,
         tickHz: TICK_HZ, tick: room.tick, cap: ROOM_CAP,
         spawn: { x: q2(st.x), y: q2(st.y), z: q2(st.z), yaw: q3(st.yaw) },
         weapon: weaponOf(st).id, hp: isHardpoint(room) ? hpPayload(room) : Math.round(st.hp), maxHp: Math.round(num(st.maxHp, 100)), // hardpoint: hp carries the mode payload per spec (health is in players[self].hp); other modes keep the historical numeric hp
@@ -1766,6 +1884,7 @@ wss.on('connection', (ws) => {
         scoreboard: roomScoreboard(room),
         mapDef: { id: room.mapDef.id, name: room.mapDef.name || room.map, spawns: room.mapDef.spawns || [], waypoints: room.mapDef.waypoints || [], boxes: room.mapDef.boxes || [] },
       });
+      if (isInfected(room) && rec.infected) broadcastEvent(room, { kind: 'infected_convert', victim: rec.id, by: rec.id, survivors: infCounts(room).survivors, infectedCount: infCounts(room).infected }, rec.id); // seed announced like a conversion (self excluded; welcome.inf carries own side)
       broadcastEvent(room, { kind: 'join', id: rec.id, name: rec.name, cls: rec.cls, team: rec.team ?? null, players: room.players.size }, rec.id);
       return;
     }
