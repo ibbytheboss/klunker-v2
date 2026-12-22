@@ -265,7 +265,7 @@ export function createUI(root, onPlay, options = {}) {
     setAuthStatus('Working…', false);
     try {
       const r = await options.onAuth(action, nm, pw);
-      if (r && r.token) { setAuthStatus('Signed in as ' + nm, false); if (passInput) passInput.value = ''; }
+      if (r && r.token) { const lv = r.career && Number.isFinite(r.career.level) ? r.career.level : (r.career && typeof r.career.xp === 'number' && Number.isFinite(r.career.xp) ? 1 + Math.floor(Math.max(0, r.career.xp) / 100) : null); setAuthStatus('Signed in as ' + nm + (lv !== null ? ' \u00B7 Level ' + lv : ''), false); if (passInput) passInput.value = ''; }
       else setAuthStatus((r && (r.error || r.message)) || 'Sign-in failed', true);
     } catch (e) { setAuthStatus('Sign-in failed', true); }
   }));
