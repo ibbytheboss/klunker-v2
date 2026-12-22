@@ -152,7 +152,7 @@ export function createUI(root, onPlay, options = {}) {
   let selectedClass = 'rifleman', selectedMap = maps[0].id, mode = 'ffa', selectedTint = 0;
   try { const ti = Number((typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.tint') : null)); if (Number.isInteger(ti) && ti >= 0 && ti < TINT_PALETTE.length) selectedTint = ti; } catch (_) {}
   let destroyed = false, hudVisible = false, sbVisible = false;
-  let lastPlayers = null, teamMode = null, lastCtf = null, lastCtfTeam = null, lastInf = null, myInf = false, selfName = '', dmg = 0, lowAlpha = 0, maxHealth = 100;
+  let lastPlayers = null, teamMode = null, lastCtf = null, lastCtfTeam = null, lastInf = null, myInf = false, lastGun = null, myGunStage = 0, selfName = '', dmg = 0, lowAlpha = 0, maxHealth = 100;
   let lastT = Date.now(), annTimer = null, annKey = '', hmTimer = null, respawnVal = null;
 
   const lobby = document.createElement('div');
@@ -170,7 +170,8 @@ export function createUI(root, onPlay, options = {}) {
       <button type="button" class="kl-seg-btn" data-mode="domination" aria-pressed="false">DOMINATION</button>
       <button type="button" class="kl-seg-btn" data-mode="hardpoint" aria-pressed="false">HARDPOINT</button>
       <button type="button" class="kl-seg-btn" data-mode="ctf" aria-pressed="false">CAPTURE THE FLAG</button>
-      <button type="button" class="kl-seg-btn" data-mode="infected" aria-pressed="false">INFECTION</button></div>
+      <button type="button" class="kl-seg-btn" data-mode="infected" aria-pressed="false">INFECTION</button>
+      <button type="button" class="kl-seg-btn" data-mode="gun" aria-pressed="false">GUN GAME</button></div>
     <div class="kl-sec">Settings</div><div class="kl-settings">
       <label class="kl-set">Sensitivity <span><output class="kl-sens-val">1.0</output></span><input type="range" class="kl-sens" min="0.1" max="5" step="0.1" value="1.0"></label>
       <label class="kl-set">FOV <span><output class="kl-fov-val">100</output></span><input type="range" class="kl-fov" min="60" max="120" step="1" value="100"></label>
@@ -431,6 +432,37 @@ export function createUI(root, onPlay, options = {}) {
     domEl.classList.toggle('kl-hidden', false);
     domEl.classList.toggle('winner', !!inf.winner);
   }
+function renderGun(gun) {
+    if (!domEl) return;
+    if (!gun) { domEl.classList.add('kl-hidden'); domEl.innerHTML = ''; return; }
+    const stages = Array.isArray(gun.stages) && gun.stages.length ? gun.stages : ['pistol', 'burstrifle', 'rifle', 'smg', 'shotgun', 'lmg', 'sniper'];
+    const winStage = typeof gun.winStage === 'number' ? gun.winStage : (stages.length - 1);
+    let myStage = typeof myGunStage === 'number' ? myGunStage : 0;
+    let myName = selfName || '';
+    if (Array.isArray(lastPlayers)) { const meRow = lastPlayers.find((x) => x.isSelf); if (meRow) { if (typeof meRow.gunStage === 'number') myStage = meRow.gunStage; if (meRow.name) myName = meRow.name; } }
+    const ladder = (Array.isArray(gun.ladder) ? gun.ladder : []).slice(0, 3);
+    const fmtLadder = (e) => {
+      if (!e) return '-';
+      let nm = e.name || '';
+      if (!nm && Array.isArray(lastPlayers)) { const row = lastPlayers.find((x) => x.id === e.id); if (row) nm = row.name || ''; }
+      const label = nm || ('#' + e.id);
+      return `<span>${esc(label)} S${e.stage} \u00B7 ${e.kills || 0}K</span>`;
+    };
+    const leaders = ladder.length ? ladder.map(fmtLadder).join(' ') : '-';
+    const curW = stages[myStage] || stages[0] || 'pistol';
+    const nextW = myStage < winStage && stages[myStage + 1] ? stages[myStage + 1] : null;
+    let mid;
+    if (gun.winner != null) {
+      let wn = '';
+      if (Array.isArray(lastPlayers)) { const wrow = lastPlayers.find((x) => x.id === gun.winner); if (wrow) wn = wrow.name || ''; }
+      mid = `WINNER ${esc(wn || ('#' + gun.winner))}`;
+    } else {
+      mid = `STAGE ${myStage}/${winStage} \u00B7 ${esc(String(curW).toUpperCase())}` + (nextW ? ` \u00B7 NEXT ${esc(String(nextW).toUpperCase())}` : '');
+    }
+    domEl.innerHTML = `<b class="r">GUN GAME</b><span>${esc(mid)}</span><b class="b">${leaders}</b>`;
+    domEl.classList.toggle('kl-hidden', false);
+    domEl.classList.toggle('winner', gun.winner != null);
+  }
   function renderHp(hp) {
     if (!domEl) return;
     if (!hp) { domEl.classList.add('kl-hidden'); domEl.innerHTML = ''; return; }
@@ -470,11 +502,15 @@ export function createUI(root, onPlay, options = {}) {
     if ('selfName' in state) selfName = state.selfName || '';
     if ('players' in state && Array.isArray(state.players)) { lastPlayers = state.players; if (sbVisible) renderScoreboard(); }
     if ('myInf' in state) myInf = !!state.myInf;
+    if ('myGunStage' in state) myGunStage = (typeof state.myGunStage === 'number' && Number.isFinite(state.myGunStage)) ? Math.max(0, Math.min(6, Math.round(state.myGunStage))) : (lastGun ? myGunStage : 0);
+    if ('gun' in state && state.gun) { lastGun = state.gun; renderGun(lastGun); }
+    else if ('gun' in state) { lastGun = null; }
     if ('inf' in state && state.inf) { lastInf = state.inf; renderInf(lastInf); }
     else if ('inf' in state) { lastInf = null; }
     if ('ctf' in state && state.ctf) { lastCtf = state.ctf; if ('myTeam' in state) lastCtfTeam = state.myTeam || lastCtfTeam; else if (Array.isArray(state.players)) { const meRow = state.players.find((x) => x.isSelf); if (meRow) lastCtfTeam = normTeam(meRow.team) === 1 ? 'red' : normTeam(meRow.team) === 0 ? 'blue' : lastCtfTeam; } renderCtf(lastCtf); }
     else if ('hp' in state && state.hp) renderHp(state.hp);
     else if (lastInf) renderInf(lastInf);
+    else if (lastGun) renderGun(lastGun); // gun head already rendered above; re-render keeps the slot (lastGun is null outside gun rooms)
     else if ('dom' in state) renderDom(state.dom);
     else if ('hp' in state) renderHp(state.hp);
     else if ('ctf' in state) renderCtf(state.ctf);
