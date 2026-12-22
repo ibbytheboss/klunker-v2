@@ -37,7 +37,21 @@ let online=false, ws=null, myId=null, seq=0, lastSnapTick=0, lastSnapAt=0;
 let remotes=new Map(); // id -> {name,cls,bot,weapon,hp,maxHp,alive,crouch,reloading,kills,deaths,samples:[{t,x,y,z,yaw,pitch}]}
 let ammoDisplay=null, deathAt=0, lastVisualShot=-9, reloadEdge=false, cfgRef=null;
 let wsReady=false, welcomed=false;
+let career=null, authName=null;
 
+function authBaseUrl(){
+  const u=serverUrl(); try{ const x=new URL(u); const proto=x.protocol==='wss:'?'https:':x.protocol==='ws:'?'http:':x.protocol; return proto+'//'+x.host; }catch(_){ return ''; }
+}
+async function klunkerAuth(action,name,password){
+  const base=authBaseUrl(); if(!base) return {error:'server unavailable'};
+  let r; try{ r=await fetch(base+'/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name,password})}); }catch(e){ return {error:'network error'}; }
+  let j={}; try{ j=await r.json(); }catch(_){}
+  const token=j.token||j.accessToken||j.session||(j.auth&&j.auth.token)||null;
+  if(!r.ok||!token) return {error:String(j.error||j.message||('HTTP '+r.status))};
+  try{ localStorage.setItem('klunker.token',token); localStorage.setItem('klunker.name',name); }catch(_){}
+  authName=name; if(j.career) career=j.career;
+  return {token,career:j.career||null};
+}
 function serverUrl(){
   const q=QS.get('server'); if(q) return q;
   if(window.KLUNKER_WS) return window.KLUNKER_WS;
@@ -118,20 +132,29 @@ function connectOnline(cfg){
   const simCls=UI2SIM[cfg.classId]||'assault';
   const fallback=setTimeout(()=>{ if(!welcomed&&playing){ try{ws&&ws.close();}catch(_){} startOffline(cfg,'server unreachable'); } },4000);
   try{ ws=new WebSocket(serverUrl()); }catch(e){ clearTimeout(fallback); startOffline(cfg,'server unavailable'); return; }
-  ws.onopen=()=>{ wsReady=true; ws.send(JSON.stringify({t:'join',name:cfg.playerName||'Player',cls:simCls,map:cfg.mapId,mode:cfg.mode||'ffa'})); };
+  ws.onopen=()=>{ wsReady=true; let tok=cfg.token||null; try{ tok=tok||localStorage.getItem('klunker.token'); }catch(_){} const joinMsg={t:'join',name:cfg.playerName||'Player',cls:simCls,map:cfg.mapId,mode:cfg.mode||'ffa'}; if(tok) joinMsg.token=tok; ws.send(JSON.stringify(joinMsg)); };
   ws.onmessage=(ev)=>{
     let m; try{m=JSON.parse(ev.data);}catch(_){return;}
     if(m.t==='welcome'){
       welcomed=true; clearTimeout(fallback); online=true; myId=m.id;
       if(m.spawn){ me.pos={x:m.spawn.x,y:m.spawn.y,z:m.spawn.z}; me.vel={x:0,y:0,z:0}; }
       if(typeof m.spawn?.yaw==='number'){ yaw=m.spawn.yaw+Math.PI; me.yaw=yaw; }
+      if(m.career) career=m.career; if(m.auth&&m.auth.name) authName=m.auth.name;
       pitch=0; me.hp=m.hp??me.hp; me.maxHp=m.maxHp??me.maxHp; ammoDisplay=m.hp!=null?ammoDisplay:SIM_WEAPONS[me.weaponId]?.magSize;
       lastSnapTick=m.tick||0;
       if(Array.isArray(m.players)) for(const rp of m.players) upsertRemote(rp,true);
       if(ui) ui.update({announcement:{text:map.name,sub:'authoritative online'}});
     } else if(m.t==='snap'){ onSnap(m); }
     else if(m.t==='event'){ onEvent(m); }
-    else if(m.t==='error'){ if(m.error==='room_full'&&!welcomed){ clearTimeout(fallback); startOffline(cfg,'room full — bots fill'); } }
+    else if(m.t==='error'||m.t==='authError'){
+      const err=String(m.error||m.code||'');
+      if(!welcomed&&/auth|token|password|register|login|unauthor/i.test(err)){
+        clearTimeout(fallback); online=false; try{ws.close();}catch(_){}
+        if(/invalid|bad|expired/i.test(err)){ try{localStorage.removeItem('klunker.token');}catch(_){} }
+        if(ui){ ui.showLobby(); ui.update({announcement:{text:'SIGN IN REQUIRED',sub:err}}); }
+      }
+      else if(m.error==='room_full'&&!welcomed){ clearTimeout(fallback); startOffline(cfg,'room full — bots fill'); }
+    }
   };
   ws.onclose=()=>{ if(online&&playing){ online=false; ui&&ui.update({announcement:{text:'DISCONNECTED',sub:'rejoin from lobby'}}); } };
   ws.onerror=()=>{ if(!welcomed){ clearTimeout(fallback); startOffline(cfg,'server unreachable'); } };
@@ -186,8 +209,8 @@ function sendInput(inp){
   ws.send(JSON.stringify({t:'input',seq:seq++,mx:inp.mx,mz:inp.mz,jump:inp.jump,crouch:inp.crouch,sprint:inp.sprint,yaw:inp.yaw,pitch:inp.pitch,fire:inp.fire,ads:inp.ads,reload:!!inp.reload,dt:1/60,tick:lastSnapTick}));
 }
 
-ui=createUI($('ui'),cfg=>{ start(cfg); },{maps:MAPS.map(m=>({id:m.id,name:m.name}))});
-window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;}};
+ui=createUI($('ui'),cfg=>{ start(cfg); },{maps:MAPS.map(m=>({id:m.id,name:m.name})),onAuth:klunkerAuth});
+window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get career(){return career;},get authName(){return authName;}};
 
 document.addEventListener('keydown',e=>{ keys[e.code]=true; if(e.code==='KeyR') reloadEdge=true; });
 document.addEventListener('keyup',e=>{ keys[e.code]=false; });
