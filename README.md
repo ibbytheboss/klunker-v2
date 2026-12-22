@@ -24,8 +24,9 @@ previous run.
   (accel + friction + air control, bunny-hop, sprint-crouch slide,
   slide-jump, crouch-jump) at fixed 1/120 substeps; 5 classes; hitscan
   weapons with falloff/bloom/recoil/ADS/headshot x2; 300 ms lag-comp rewind.
-- **World** — 3 fresh maps (Neonside, DuneWorks, Foundry), each validated
-  spawn↔spawn reachable; glassy lobby/HUD with minimap, killfeed,
+- **World** — 6 fresh maps (Neonside, DuneWorks, Foundry, Frosthollow,
+  Overpass, Canalworks), each validated spawn↔spawn reachable (64/64
+  spawn pairs, connected waypoint graphs, stepped-stair climbs); glassy lobby/HUD with minimap, killfeed,
   scoreboard; fully procedural WebAudio gun/melee/UI sound (no assets).
 - **Server** (`server/`) — authoritative Node/`ws` server, rooms by
   map+mode, 20 Hz tick, input-only clients (positions never trusted),
