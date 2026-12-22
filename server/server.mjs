@@ -16,9 +16,38 @@
 //   Clients store the token in localStorage ('klunker.token') and send it
 //   as join {token}. A REGISTERED callsign joins only with a valid token;
 //   guests (unregistered names) still join instantly with no account.
+// External durable store (opt-in, additive): set KLUNKER_STORE_URL to a
+// simple HTTPS JSON KV endpoint (GET -> {careers,accounts}|null, PUT
+// replaces the whole document; see README.md). When set it loads BEFORE
+// listening (3 boot retries); durableLoaded stays false until that load
+// succeeds; debounced saves merge-max then PUT; a failed load means the
+// local file is fallback only and stale local state is never PUT over the
+// external store. Unset = the 1.1.0 local-file behaviour unchanged.
 // Extra tolerated fields: input.tick / input.clientTick (client render tick
 // for lag rewind), {t:'ping', at} -> {t:'pong', at}. Any x/y/z/vx fields a
 // client sends are IGNORED — clients send intent only, never positions.
+//
+// TEAMS MODE (additive; join with mode:'teams', alias 'tdm'/'team'):
+//   Every player is auto-assigned to the smaller team by headcount — bots
+//   included — tie-broken by smaller total team kills, then by a seeded
+//   room RNG. A client MAY hint {team:'red'|'blue'} but the server is
+//   authoritative: the hint is honoured only when it keeps |red-blue| <= 1
+//   after the join, otherwise the player lands on the smaller team.
+//   Friendly fire is OFF server-side: a pellet/ray that lands on a
+//   same-team player deals 0 damage and emits NO hit event to the shooter
+//   (the shot itself still happens: ammo/cooldown/recoil are unchanged).
+//   On the sim path a friendly standing in the line is the pellet's
+//   nearest hit, so the pellet is spent without reaching enemies behind
+//   them; on the legacy fallback friendlies are skipped as targets.
+//   Bots only target enemies and (re)spawn near their own team. Welcome
+//   gains {team, teams} and the join/leave events gain {team}; every snap
+//   player and scoreboard row gains {team:'red'|'blue'|null} and snap
+//   gains {teams:{mode,red:{kills,deaths,players},blue:{...}}} (mode is
+//   null outside team modes). In FFA team is ALWAYS null (the key is
+//   present with a null value) and every other rule is unchanged. A
+//   team-mode room never accepts a join that would break |red-blue| <= 1
+//   at the 24-player cap (rejected with error 'team_balance_full' —
+//   unreachable while bot fill + assignment keep the room balanced).
 //
 // SIM ADAPTER (the seam with the parallel sim build):
 //   import { createPlayer, stepPlayer, WEAPONS, tryShoot } from './sim.js'
@@ -48,7 +77,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.1.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.2.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -62,6 +91,8 @@ const REWIND_MAX_TICKS = 10;       // 500 ms hard clamp on lag rewind
 const WORLD_BOUND = 250;
 const HEARTBEAT_MS = 15000;
 const STALE_INPUT_MS = 300;
+const TEAM_MODES = new Set(['teams']); // modes with red/blue teams + friendly fire OFF
+const MODES = new Set(['ffa', 'teams', 'tdm', 'domination', 'ctf', 'elimination']); // recognised lobby modes ('tdm' aliases to 'teams')
 
 function intEnv(name, dflt) { const n = parseInt(process.env[name] || '', 10); return Number.isFinite(n) ? n : dflt; }
 function num(v, d) { const n = Number(v); return Number.isFinite(n) ? n : d; }
@@ -96,6 +127,19 @@ let durableLoaded = false; // true only after the initial load succeeded
 let durable = false;       // true once durable storage is loaded & writable
 let saveTimer = null;
 const SCRYPT_KEYLEN = 64;
+// External durable store (KLUNKER_STORE_URL). Empty/unset = local-file mode.
+const externalUrl = (process.env.KLUNKER_STORE_URL || '').trim() || null;
+const externalToken = (process.env.KLUNKER_STORE_TOKEN || '').trim() || null;
+const EXTERNAL_TIMEOUT_MS = 8000;
+const EXTERNAL_BOOT_RETRIES = 3;
+let externalLoaded = false; // true only after a successful external GET
+let localWritable = false;  // local file usable (loaded or ENOENT) or external ok
+let externalDirty = false;
+let externalSavePromise = null;
+if (externalUrl && !/^https?:\/\//i.test(externalUrl)) {
+  console.error('[klunker] KLUNKER_STORE_URL is set but is not an http(s) URL - ignoring it (local-file mode)');
+}
+const EXTERNAL_URL = externalUrl && /^https?:\/\//i.test(externalUrl) ? externalUrl : null;
 
 function emptyCareer() { return { kills: 0, deaths: 0, matches: 0, wins: 0 }; }
 function saneCount(v) { const n = Math.round(num(v, 0)); return Number.isFinite(n) && n > 0 ? n : 0; }
@@ -142,27 +186,67 @@ function applyLoadedStore(raw) {
     }
   }
 }
-async function loadStore() {
+
+function externalHeaders() {
+  const h = { accept: 'application/json' };
+  if (externalToken) h.authorization = `Bearer ${externalToken}`;
+  return h;
+}
+async function fetchExternalRaw() {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), EXTERNAL_TIMEOUT_MS);
   try {
-    const text = await fs.promises.readFile(DB_PATH, 'utf8');
-    applyLoadedStore(JSON.parse(text));
-    console.log(`[klunker] durable store loaded from ${DB_PATH} (${Object.keys(accounts).length} account(s), ${Object.keys(careers).length} career(s))`);
-  } catch (e) {
-    if (e && e.code === 'ENOENT') {
-      console.log(`[klunker] no durable store at ${DB_PATH} - starting empty (first save creates it)`);
-    } else {
-      console.error(`[klunker] FAILED to load durable store ${DB_PATH}: ${e.message} - durableLoaded=false, writes blocked, existing file left untouched`);
-      return false;
+    const res = await fetch(EXTERNAL_URL, { method: 'GET', headers: externalHeaders(), signal: ctrl.signal });
+    if (res.status === 404) return null; // empty KV slot = empty store, load succeeded
+    if (!res.ok) throw new Error(`store GET returned HTTP ${res.status}`);
+    const text = await res.text();
+    if (!text.trim()) return null;
+    return JSON.parse(text); // CONTRACT: bare {careers,accounts} or null
+  } finally { clearTimeout(t); }
+}
+async function putExternalRaw(snapshot) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), EXTERNAL_TIMEOUT_MS);
+  try {
+    const res = await fetch(EXTERNAL_URL, {
+      method: 'PUT',
+      headers: { ...externalHeaders(), 'content-type': 'application/json' },
+      body: JSON.stringify(snapshot),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) throw new Error(`store PUT returned HTTP ${res.status}`);
+    return true;
+  } finally { clearTimeout(t); }
+}
+// Merge a store document read from the external KV into memory: career
+// counters merge by MAX per field (counters only ever grow, so max never
+// loses progress from either side), accounts merge per-account (union;
+// accounts are immutable after /register, and on a conflicting record the
+// external copy wins because it is the source of truth once loaded). There
+// is no account-delete operation, so a union can resurrect nothing.
+function mergeLoadedStore(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('store root is not an object');
+  const hasStore = 'careers' in raw || 'accounts' in raw;
+  const rawCareers = hasStore ? (raw.careers || {}) : raw;
+  const rawAccounts = hasStore ? (raw.accounts || {}) : {};
+  if (!rawCareers || typeof rawCareers !== 'object' || Array.isArray(rawCareers)) throw new Error('store.careers is not an object');
+  if (!rawAccounts || typeof rawAccounts !== 'object' || Array.isArray(rawAccounts)) throw new Error('store.accounts is not an object');
+  for (const [k, v] of Object.entries(rawCareers)) {
+    const key = normalizeKey(k); if (!key) continue;
+    const remote = saneCareer(v); const local = ensureCareer(key);
+    local.kills = Math.max(local.kills, remote.kills);
+    local.deaths = Math.max(local.deaths, remote.deaths);
+    local.matches = Math.max(local.matches, remote.matches);
+    local.wins = Math.max(local.wins, remote.wins);
+  }
+  for (const [k, v] of Object.entries(rawAccounts)) {
+    const key = normalizeKey(k);
+    if (key && v && typeof v.salt === 'string' && v.salt && typeof v.hash === 'string' && v.hash) {
+      accounts[key] = { salt: v.salt, hash: v.hash, name: sanitizeName(v.name || k), createdAt: saneCount(v.createdAt) };
     }
   }
-  durableLoaded = true;
-  durable = true;
-  return true;
 }
-let storeLoadPromise = null;
-function ensureStoreLoaded() { if (!storeLoadPromise) storeLoadPromise = loadStore(); return storeLoadPromise; }
-function writeStoreNow() {
-  if (!durableLoaded) return false; // never overwrite durable state before a successful load
+function writeLocalFileNow() {
   try {
     fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
     const tmp = `${DB_PATH}.tmp-${process.pid}`;
@@ -174,12 +258,132 @@ function writeStoreNow() {
     return false;
   }
 }
-function flushStore() {
+async function loadLocalFileBestEffort() {
+  try {
+    const text = await fs.promises.readFile(DB_PATH, 'utf8');
+    applyLoadedStore(JSON.parse(text));
+    console.log(`[klunker] local fallback store loaded from ${DB_PATH} (${Object.keys(accounts).length} account(s), ${Object.keys(careers).length} career(s))`);
+    return true;
+  } catch (e) {
+    if (e && e.code === 'ENOENT') {
+      console.log(`[klunker] no local store at ${DB_PATH} - starting empty (first save creates it)`);
+      return true;
+    }
+    console.error(`[klunker] local fallback store ${DB_PATH} unreadable (${e.message}) - local writes blocked until external load succeeds`);
+    return false;
+  }
+}
+// One external sync round. The PUT is reached ONLY after a successful GET
+// in this same round (merge-max first), so stale local state can never
+// overwrite a newer external document, and a failed load blocks the PUT.
+async function syncExternalOnce() {
+  try {
+    const raw = await fetchExternalRaw();
+    if (raw !== null) mergeLoadedStore(raw);
+    if (!externalLoaded) {
+      externalLoaded = true; durableLoaded = true; durable = true; localWritable = true;
+      console.log('[klunker] external store load succeeded; external writes unblocked');
+    }
+  } catch (e) {
+    console.error(`[klunker] external load before write failed - PUT blocked, local fallback only: ${e.message}`);
+    return false;
+  }
+  writeLocalFileNow(); // cache the merged snapshot locally
+  const snapshot = JSON.parse(JSON.stringify({ careers, accounts }));
+  try {
+    await putExternalRaw(snapshot);
+    return true;
+  } catch (e) {
+    console.error(`[klunker] external store PUT failed - will retry on next save: ${e.message}`);
+    return false;
+  }
+}
+function queueExternalSave() {
+  if (!EXTERNAL_URL) return Promise.resolve(false);
+  externalDirty = true;
+  if (externalSavePromise) return externalSavePromise;
+  externalSavePromise = (async () => {
+    let ok = false;
+    try {
+      while (externalDirty) {
+        externalDirty = false;
+        ok = await syncExternalOnce();
+        if (!ok) { externalDirty = true; break; } // stays dirty; next save/shutdown retries
+      }
+    } catch (e) {
+      externalDirty = true;
+      console.error('[klunker] external save failed:', e?.message || e);
+    } finally { externalSavePromise = null; }
+    return ok;
+  })();
+  return externalSavePromise;
+}
+
+async function loadStore() {
+  if (!EXTERNAL_URL) {
+    // ---- 1.1.0 local-file mode, unchanged ----
+    try {
+      const text = await fs.promises.readFile(DB_PATH, 'utf8');
+      applyLoadedStore(JSON.parse(text));
+      console.log(`[klunker] durable store loaded from ${DB_PATH} (${Object.keys(accounts).length} account(s), ${Object.keys(careers).length} career(s))`);
+    } catch (e) {
+      if (e && e.code === 'ENOENT') {
+        console.log(`[klunker] no durable store at ${DB_PATH} - starting empty (first save creates it)`);
+      } else {
+        console.error(`[klunker] FAILED to load durable store ${DB_PATH}: ${e.message} - durableLoaded=false, writes blocked, existing file left untouched`);
+        return false;
+      }
+    }
+    durableLoaded = true;
+    durable = true;
+    localWritable = true;
+    return true;
+  }
+  // ---- External mode: load BEFORE listening, 3 retries. Until a load
+  // succeeds durableLoaded/externalLoaded stay false: the local file is
+  // fallback only and NO external PUT happens (syncExternalOnce gates it).
+  localWritable = await loadLocalFileBestEffort();
+  for (let attempt = 1; attempt <= EXTERNAL_BOOT_RETRIES; attempt++) {
+    try {
+      const raw = await fetchExternalRaw();
+      if (raw !== null) mergeLoadedStore(raw); // max-merge over any local fallback state
+      externalLoaded = true; durableLoaded = true; durable = true; localWritable = true;
+      writeLocalFileNow(); // cache the merged snapshot locally
+      console.log(`[klunker] external store loaded from KLUNKER_STORE_URL (attempt ${attempt}/${EXTERNAL_BOOT_RETRIES}; ${Object.keys(accounts).length} account(s), ${Object.keys(careers).length} career(s))`);
+      return true;
+    } catch (e) {
+      console.error(`[klunker] external store load attempt ${attempt}/${EXTERNAL_BOOT_RETRIES} failed: ${e.message}`);
+      if (attempt < EXTERNAL_BOOT_RETRIES) await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+  durableLoaded = false; durable = false; externalLoaded = false;
+  console.error('[klunker] external store FAILED to load after 3 attempts - durableLoaded=false, external writes blocked, local file fallback only (stale local state will never be PUT over the external store)');
+  return false;
+}
+let storeLoadPromise = null;
+function ensureStoreLoaded() { if (!storeLoadPromise) storeLoadPromise = loadStore(); return storeLoadPromise; }
+function writeStoreNow() {
+  if (!EXTERNAL_URL) {
+    if (!durableLoaded) return false; // never overwrite durable state before a successful load
+    return writeLocalFileNow();
+  }
+  // External mode: local file is the fallback/cache. A local write is
+  // allowed when the local load was usable or the external load succeeded;
+  // the external PUT itself is gated inside queueExternalSave().
+  if (!localWritable && !externalLoaded) return false;
+  const ok = writeLocalFileNow();
+  if (ok) queueExternalSave();
+  return ok;
+}
+async function flushStore() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  return writeStoreNow();
+  const ok = writeStoreNow();
+  if (EXTERNAL_URL) { try { await queueExternalSave(); } catch { /* already logged */ } }
+  return ok;
 }
 function scheduleSave() {
-  if (!durableLoaded || saveTimer) return;
+  if (saveTimer) return;
+  if (!EXTERNAL_URL && !durableLoaded) return; // external mode: local fallback saves even while externalLoaded=false
   saveTimer = setTimeout(() => { saveTimer = null; writeStoreNow(); }, 250);
   saveTimer.unref?.();
 }
@@ -407,12 +611,62 @@ function aimDir(yaw, pitch) {
   return { x: -Math.sin(yaw) * cp, y: Math.sin(pitch), z: -Math.cos(yaw) * cp };
 }
 
+// ------------------------------------------------------------------- teams --
+// Teams are server-assigned at createRec time and immutable afterwards.
+// pickTeam counts EVERYONE already in the room (humans + bots): the smaller
+// team wins; on a headcount tie the team with fewer total kills wins; on a
+// further tie a seeded per-room LCG breaks it (deterministic per room key,
+// no Math.random, so assignments are reproducible in tests).
+function hash31(str) { let h = 2166136261 >>> 0; const s = String(str || ''); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+function teamModeOf(room) { return room && TEAM_MODES.has(room.mode) ? room.mode : null; }
+function normalizeModeId(v) {
+  const s = sanitizeWord(v, 'ffa');
+  if (s === 'tdm' || s === 'team') return 'teams'; // lobby alias -> canonical mode
+  return s; // unknown modes keep their historical pass-through room keying
+}
+function teamCounts(room) {
+  const c = { red: 0, blue: 0 };
+  for (const pl of room.players.values()) { if (pl.team === 'red') c.red += 1; else if (pl.team === 'blue') c.blue += 1; }
+  return c;
+}
+function teamKills(room, team) { let n = 0; for (const pl of room.players.values()) if (pl.team === team) n += pl.kills || 0; return n; }
+function pickTeam(room, explicit) {
+  if (!teamModeOf(room)) return null;
+  const want = typeof explicit === 'string' && (explicit.toLowerCase() === 'red' || explicit.toLowerCase() === 'blue') ? explicit.toLowerCase() : null;
+  const c = teamCounts(room);
+  if (want) {
+    const other = want === 'red' ? 'blue' : 'red';
+    if (c[want] <= c[other]) return want; // honoured only if |red-blue| stays <= 1
+  }
+  if (c.red !== c.blue) return c.red < c.blue ? 'red' : 'blue';
+  const kr = teamKills(room, 'red'), kb = teamKills(room, 'blue');
+  if (kr !== kb) return kr < kb ? 'red' : 'blue';
+  room.teamSeed = (Math.imul(room.teamSeed || 1, 1664525) + 1013904223) >>> 0;
+  return (room.teamSeed & 1) ? 'red' : 'blue';
+}
+function isFriendlyFire(room, shooter, victim) {
+  return !!(teamModeOf(room) && shooter && victim && shooter.team && victim.team && shooter.team === victim.team);
+}
+function roomTeamScore(room) {
+  const out = { mode: teamModeOf(room), red: { kills: 0, deaths: 0, players: 0 }, blue: { kills: 0, deaths: 0, players: 0 } };
+  for (const pl of room.players.values()) {
+    if (pl.team !== 'red' && pl.team !== 'blue') continue;
+    out[pl.team].kills += pl.kills || 0;
+    out[pl.team].deaths += pl.deaths || 0;
+    out[pl.team].players += 1;
+  }
+  return out;
+}
+function scoreboardRow(pl) {
+  return { id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null, kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive };
+}
+
 // ------------------------------------------------------------------ rooms --
 let nextId = 1;
 const rooms = new Map(); // key `${map}:${mode}` -> room
 const BOT_NAMES = ['Viper', 'Ghost', 'Nova', 'Pixel', 'Rogue', 'Echo', 'Jolt', 'Sable', 'Orion', 'Fable', 'Kite', 'Rune', 'Vanta', 'Onyx', 'Mira', 'Koda', 'Zev', 'Iris', 'Bodhi', 'Lux', 'Tarn', 'Wex', 'Nyx', 'Pax'];
 const BOT_CLASSES = ['assault', 'smg', 'scout', 'breacher', 'support'];
-const MODES = new Set(['ffa', 'tdm', 'domination', 'ctf', 'elimination']);
+// MODES / TEAM_MODES are defined with the other consts at the top of the file.
 
 function roomKey(map, mode) { return `${sanitizeWord(map, 'depot')}:${sanitizeWord(mode, 'ffa')}`; }
 
@@ -424,6 +678,7 @@ function getOrCreateRoom(mapId, modeId) {
     room = {
       key, map: mapDef.id, mode: sanitizeWord(modeId, 'ffa'),
       mapDef, tick: 0, players: new Map(), // id -> player record
+      teamSeed: hash31(key), // seeded tie-break state for team assignment
       startedAt: Date.now(),
     };
     rooms.set(key, room);
@@ -431,19 +686,25 @@ function getOrCreateRoom(mapId, modeId) {
   return room;
 }
 
-function pickSpawn(room, avoidState = null) {
+function pickSpawn(room, avoidState = null, team = null) {
   const spawns = Array.isArray(room.mapDef.spawns) && room.mapDef.spawns.length
     ? room.mapDef.spawns : [{ x: 0, y: 0, z: 0, yaw: 0 }];
   let best = spawns[0], bestScore = -Infinity;
   for (const s of spawns) {
-    let minD = Infinity;
+    let minEnemy = Infinity, minMate = Infinity;
     for (const pl of room.players.values()) {
       if (!pl.state.alive || pl === avoidState) continue;
       const st = pl.state;
       const d = (num(st.x, 0) - num(s.x, 0)) ** 2 + (num(st.z, 0) - num(s.z, 0)) ** 2;
-      if (d < minD) minD = d;
+      if (team && pl.team === team) { if (d < minMate) minMate = d; }
+      else if (d < minEnemy) minEnemy = d; // FFA (team=null) lands here: historical far-from-everyone pick
     }
-    const score = Math.min(minD, 900); // prefer far-from-enemy spawns, cap so ties break by order
+    // Team modes: far from enemies first, then near teammates (0.25 weight).
+    // FFA keeps the exact historical score. A 0.01 seeded jitter breaks
+    // exact ties without ever overriding a real distance difference.
+    room.teamSeed = (Math.imul(room.teamSeed || 1, 1664525) + 1013904223) >>> 0;
+    const jitter = ((room.teamSeed % 1000) / 1000) * 0.01;
+    const score = (team ? Math.min(minEnemy, 900) + 0.25 * Math.min(minMate, 900) : Math.min(minEnemy, 900)) + jitter;
     if (score > bestScore) { bestScore = score; best = s; }
   }
   return best;
@@ -461,13 +722,15 @@ function resetPlayerState(rec, spawn) {
   rec.kills = 0; rec.deaths = 0; rec.hits = 0;
 }
 
-function createRec(room, { name, cls, ws, isBot, authKey = null }) {
+function createRec(room, { name, cls, ws, isBot, authKey = null, team = undefined }) {
   const id = nextId++;
-  const spawn = pickSpawn(room);
+  const assignedTeam = teamModeOf(room) ? pickTeam(room, team) : null;
+  const spawn = pickSpawn(room, null, assignedTeam);
   const rec = {
     id, name: sanitizeName(name), cls: sanitizeWord(cls, 'assault'),
     isBot: !!isBot, ws: ws || null, room,
     authKey: authKey || null, // normalized account key when signed in, else null (guest/bot)
+    team: assignedTeam, // 'red'|'blue' in team modes, null in FFA (see pickTeam)
     state: null,
     input: null, lastInputAt: Date.now(), lastInputSeq: -1,
     alive: true, respawnAtTick: 0,
@@ -489,7 +752,7 @@ function removeRec(rec, reason = 'leave') {
   room.players.delete(rec.id);
   rec.ws = null;
   if (!room.players.size) rooms.delete(room.key);
-  else broadcastEvent(room, { kind: 'leave', id: rec.id, name: rec.name, reason });
+  else broadcastEvent(room, { kind: 'leave', id: rec.id, name: rec.name, team: rec.team ?? null, reason });
 }
 
 function send(rec, obj) {
@@ -512,7 +775,7 @@ function broadcastEvent(room, ev, exceptId = null) {
 function snapshotPlayer(pl) {
   const st = pl.state;
   return {
-    id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot,
+    id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, team: pl.team ?? null,
     x: q2(st.x), y: q2(st.y), z: q2(st.z),
     yaw: q3(st.yaw), pitch: q3(st.pitch),
     hp: Math.max(0, Math.round(pl.state.hp)), maxHp: Math.max(1, Math.round(num(st.maxHp, 100))),
@@ -528,7 +791,7 @@ function roomTickReloading(pl) { return pl.room.tick < pl.reloadingUntilTick; }
 function roomScoreboard(room) {
   return [...room.players.values()]
     .sort((a, b) => (b.kills - a.kills) || (a.deaths - b.deaths) || (a.id - b.id))
-    .map(pl => ({ id: pl.id, name: pl.name, cls: pl.cls, bot: pl.isBot, kills: pl.kills, deaths: pl.deaths, hp: Math.max(0, Math.round(pl.state.hp)), alive: pl.alive }));
+    .map(scoreboardRow);
 }
 
 // ------------------------------------------------------------------- bots --
@@ -537,7 +800,7 @@ function botInput(room, rec) {
   const st = rec.state;
   const now = room.tick;
   const inp = { mx: 0, mz: 0, jump: false, crouch: false, sprint: false, yaw: st.yaw, pitch: 0, fire: false, ads: false, reload: false };
-  const aliveEnemies = [...room.players.values()].filter(p => p.id !== rec.id && p.alive && num(p.state.hp, 0) > 0);
+  const aliveEnemies = [...room.players.values()].filter(p => p.id !== rec.id && p.alive && num(p.state.hp, 0) > 0 && !isFriendlyFire(room, rec, p));
   let target = aliveEnemies.find(p => p.id === bot.targetId) || null;
   if (!target && aliveEnemies.length) {
     aliveEnemies.sort((a, b) => dist2(st, a.state) - dist2(st, b.state));
@@ -653,6 +916,7 @@ function resolveShot(room, shooter, input) {
     else if (pp) { c.x = num(pp.x, c.x); c.y = num(pp.y, c.y); c.z = num(pp.z, c.z); }
     if (pp && pp.h !== undefined) c.height = num(pp.h, c.height);
     c.alive = pl.alive && num(pl.state.hp, 0) > 0;
+    c.team = pl.team ?? null; // for the friendly-fire gate below (sim ignores it)
     return c;
   });
 
@@ -669,6 +933,7 @@ function resolveShot(room, shooter, input) {
       if (!pel || pel.type !== 'hit' || pel.targetId == null) continue;
       const victim = bySimId.get(String(pel.targetId));
       if (!victim || victim.id === shooter.id) continue;
+      if (isFriendlyFire(room, shooter, victim)) continue; // teams: friendly pellet is inert — 0 damage, no hit event
       const dmg = Math.max(1, Math.round(num(pel.damage, 0)));
       victim.state.hp = Math.max(0, num(victim.state.hp, 100) - dmg);
       shooter.hits += 1;
@@ -727,6 +992,7 @@ function resolveShot(room, shooter, input) {
     let best = null;
     for (const pl of room.players.values()) {
       if (pl.id === shooter.id || !pl.alive || num(pl.state.hp, 0) <= 0) continue;
+      if (isFriendlyFire(room, shooter, pl)) continue; // teams: friendlies are not targets (FF off)
       const pos = past.get(pl.id) || pl.state;
       const r = rayVsCapsule(origin, d, { x: num(pos.x, 0), y: num(pos.y, 0), z: num(pos.z, 0) }, num(pos.h, 1.8));
       if (r.t < maxT && r.dist <= 0.55 && (!best || r.t < best.t)) best = { victim: pl, t: r.t, y: r.y, pos };
@@ -780,7 +1046,7 @@ function stepRoom(room) {
   for (const rec of [...room.players.values()]) {
     // Respawn
     if (!rec.alive && tick >= rec.respawnAtTick && rec.respawnAtTick > 0) {
-      const spawn = pickSpawn(room, rec);
+      const spawn = pickSpawn(room, rec, rec.team);
       const kills = rec.kills, deaths = rec.deaths;
       rec.state = makeSimPlayer(rec.cls, spawn, rec.id, rec.name);
       rec.kills = kills; rec.deaths = deaths;
@@ -822,7 +1088,7 @@ function stepRoom(room) {
     if (rec.alive && rec.state.hp <= 0) { rec.alive = false; rec.respawnAtTick = tick + RESPAWN_TICKS; }
   }
   // Snapshot broadcast (scoreboard embedded every tick).
-  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room) };
+  const snap = { t: 'snap', tick, time: Date.now(), players: [...room.players.values()].map(snapshotPlayer), scoreboard: roomScoreboard(room), teams: roomTeamScore(room) };
   broadcast(room, snap);
 }
 
@@ -910,7 +1176,7 @@ function handleAuthBody(res, pathname, body) {
 const httpServer = http.createServer((req, res) => {
   const url = req.url || '/';
   if (url === '/health' || url.startsWith('/health?')) {
-    const body = JSON.stringify({ ok: true, service: VERSION, version: VERSION, rooms: rooms.size, players: totalPlayers(), tickHz: TICK_HZ, durable, durableLoaded, uptimeMs: Math.round(process.uptime() * 1000), node: process.version });
+    const body = JSON.stringify({ ok: true, service: VERSION, version: VERSION, rooms: rooms.size, players: totalPlayers(), tickHz: TICK_HZ, durable, durableLoaded, externalStore: !!EXTERNAL_URL, externalLoaded, durableStore: EXTERNAL_URL ? 'external' : 'local-file', uptimeMs: Math.round(process.uptime() * 1000), node: process.version });
     res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
     return res.end(body);
   }
@@ -982,13 +1248,20 @@ wss.on('connection', (ws) => {
         authKey = authKeyName;
       }
       const mapId = sanitizeWord(msg.map, 'depot');
-      const modeId = sanitizeWord(msg.mode, 'ffa');
+      const modeId = normalizeModeId(msg.mode); // 'tdm'/'team' aliases -> 'teams'
       const room = getOrCreateRoom(mapId, modeId);
+      if (teamModeOf(room) && room.players.size % 2 === 1 && room.players.size + 1 >= ROOM_CAP) {
+        // Refuse a join that would land at the cap on an odd headcount and
+        // break |red-blue| <= 1 (assignment alternates, so this is the only
+        // unbalanced landing spot).
+        safeSend(ws, { t: 'error', error: 'team_balance_full', map: room.map, mode: room.mode, cap: ROOM_CAP });
+        return;
+      }
       if (room.players.size >= ROOM_CAP) {
         safeSend(ws, { t: 'error', error: 'room_full', map: mapId, mode: modeId, cap: ROOM_CAP });
         return;
       }
-      const rec = createRec(room, { name: msg.name, cls: msg.cls || msg.class || 'assault', ws, isBot: false, authKey });
+      const rec = createRec(room, { name: msg.name, cls: msg.cls || msg.class || 'assault', ws, isBot: false, authKey, team: msg.team });
       let career = null;
       if (authKey) {
         career = ensureCareer(authKey);
@@ -1002,6 +1275,7 @@ wss.on('connection', (ws) => {
       const st = rec.state;
       safeSend(ws, {
         t: 'welcome', id: rec.id, map: room.map, mode: room.mode, cls: rec.cls,
+        team: rec.team ?? null, teams: roomTeamScore(room),
         tickHz: TICK_HZ, tick: room.tick, cap: ROOM_CAP,
         spawn: { x: q2(st.x), y: q2(st.y), z: q2(st.z), yaw: q3(st.yaw) },
         weapon: weaponOf(st).id, hp: Math.round(st.hp), maxHp: Math.round(num(st.maxHp, 100)),
@@ -1011,7 +1285,7 @@ wss.on('connection', (ws) => {
         scoreboard: roomScoreboard(room),
         mapDef: { id: room.mapDef.id, name: room.mapDef.name || room.map, spawns: room.mapDef.spawns || [], waypoints: room.mapDef.waypoints || [], boxes: room.mapDef.boxes || [] },
       });
-      broadcastEvent(room, { kind: 'join', id: rec.id, name: rec.name, cls: rec.cls, players: room.players.size }, rec.id);
+      broadcastEvent(room, { kind: 'join', id: rec.id, name: rec.name, cls: rec.cls, team: rec.team ?? null, players: room.players.size }, rec.id);
       return;
     }
 
@@ -1060,7 +1334,7 @@ export function startServer(port = PORT, host = HOST) {
     return new Promise((resolve, reject) => {
       httpServer.once('error', reject);
       httpServer.listen(port, host, () => {
-        console.log(`[klunker] ${VERSION} listening on ws://${host}:${port} (tick ${TICK_HZ}Hz, cap ${ROOM_CAP}/room, bots fill to ${BOT_TARGET}, durable ${DB_PATH} loaded=${durableLoaded})`);
+        console.log(`[klunker] ${VERSION} listening on ws://${host}:${port} (tick ${TICK_HZ}Hz, cap ${ROOM_CAP}/room, bots fill to ${BOT_TARGET}, durable ${EXTERNAL_URL ? 'external(KLUNKER_STORE_URL)' : DB_PATH} loaded=${durableLoaded} externalLoaded=${externalLoaded})`);
         resolve({ port, host, server: httpServer, wss });
       });
     });
@@ -1069,7 +1343,7 @@ export function startServer(port = PORT, host = HOST) {
 
 async function shutdown(signal) {
   console.log(`[klunker] ${signal} received — shutting down gracefully`);
-  flushStore(); // persist debounced state before exit (no-op unless the initial load succeeded)
+  await flushStore(); // persist debounced state before exit (external PUT only after a successful load)
   if (tickTimer) clearInterval(tickTimer);
   clearInterval(heartbeatTimer);
   for (const room of rooms.values()) {
