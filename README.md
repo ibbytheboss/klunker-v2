@@ -41,13 +41,13 @@ previous run.
   wins then scoring freezes; bots retarget zones).
   Bench: `cd server && npm i && node bench.mjs`.
   Tests: `node auth-test.mjs`, `node team-test.mjs`, `node store-test.mjs`,
-  `node domination-test.mjs`, `node weapon-test.mjs`, `node tint-test.mjs`.
+  `node domination-test.mjs`, `node weapon-test.mjs`, `node tint-test.mjs`, `node progression-test.mjs`.
 - **Accounts** — optional `POST /register` + `POST /login` in the lobby
   (salted scrypt hashes only, deterministic HMAC session tokens that
   survive server restarts). Guests still play instantly with no
   account. Signed-in callsigns are protected (a registered name can
   only join with its token) and kills/deaths/matches accrue to a
-  server-side career. Signed-in players on the winning team also accrue one win when a Domination match reaches 100. Store: `{careers, accounts}` JSON at
+  server-side career. Signed-in players on the winning team also accrue one win when a Domination match reaches 100. Kills award 25 XP and a Domination win 100 XP; Level is derived server-side as 1 + XP/100 (100 XP per level) and shown in the lobby after sign-in. Store: `{careers, accounts}` JSON at
   `KLUNKER_DB_PATH` (default `./career.json`), loaded before listen so
   a failed load never overwrites existing state; `/health` reports
   `durable` + `durableLoaded`. Test: `node auth-test.mjs` (24 checks
