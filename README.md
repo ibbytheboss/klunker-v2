@@ -33,7 +33,7 @@ previous run.
 - **Server** (`server/`) — authoritative Node/`ws` server, rooms by
   map+mode, 20 Hz tick, input-only clients (positions never trusted),
   server-resolved hitscan with lag rewind, bots to 8, cap 24/room,
-  `/health`, graceful SIGTERM. Six modes: **FFA** free-for-all,
+  `/health`, graceful SIGTERM. Seven modes: **FFA** free-for-all,
   **TEAMS** (server-balanced red/blue including bots, friendly fire off
   on both shot paths, team on every roster/snap/scoreboard row), and
   **DOMINATION** (teams + 3 waypoint-snapped zones A/B/C, sole capture
@@ -49,9 +49,13 @@ previous run.
   infected with no guns and converts survivors by touching them; survivors
   win by outliving the 180s round timer, infected win by converting
   everyone).
+  **GUN GAME** (free-for-all ladder: everyone starts on the pistol and
+  advances one weapon per kill up the burstrifle, rifle, smg, shotgun,
+  lmg and sniper; dying drops you one stage; first to reach the sniper
+  wins).
   Bench: `cd server && npm i && node bench.mjs`.
   Tests: `node auth-test.mjs`, `node team-test.mjs`, `node store-test.mjs`,
-  `node domination-test.mjs`, `node weapon-test.mjs`, `node tint-test.mjs`, `node progression-test.mjs`, `node hardpoint-test.mjs`, `node ctf-test.mjs`, `node burst-test.mjs`, `node infected-test.mjs`.
+  `node domination-test.mjs`, `node weapon-test.mjs`, `node tint-test.mjs`, `node progression-test.mjs`, `node hardpoint-test.mjs`, `node ctf-test.mjs`, `node burst-test.mjs`, `node infected-test.mjs`, `node gun-test.mjs`.
 - **Accounts** — optional `POST /register` + `POST /login` in the lobby
   (salted scrypt hashes only, deterministic HMAC session tokens that
   survive server restarts). Guests still play instantly with no
