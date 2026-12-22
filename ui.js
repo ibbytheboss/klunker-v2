@@ -165,7 +165,8 @@ export function createUI(root, onPlay, options = {}) {
     <div class="kl-sec">Mode</div><div class="kl-seg" role="group" aria-label="Mode">
       <button type="button" class="kl-seg-btn kl-selected" data-mode="ffa" aria-pressed="true">FFA</button>
       <button type="button" class="kl-seg-btn" data-mode="teams" aria-pressed="false">TEAMS</button>
-      <button type="button" class="kl-seg-btn" data-mode="domination" aria-pressed="false">DOMINATION</button></div>
+      <button type="button" class="kl-seg-btn" data-mode="domination" aria-pressed="false">DOMINATION</button>
+      <button type="button" class="kl-seg-btn" data-mode="hardpoint" aria-pressed="false">HARDPOINT</button></div>
     <div class="kl-sec">Settings</div><div class="kl-settings">
       <label class="kl-set">Sensitivity <span><output class="kl-sens-val">1.0</output></span><input type="range" class="kl-sens" min="0.1" max="5" step="0.1" value="1.0"></label>
       <label class="kl-set">FOV <span><output class="kl-fov-val">100</output></span><input type="range" class="kl-fov" min="60" max="120" step="1" value="100"></label>
@@ -304,7 +305,7 @@ export function createUI(root, onPlay, options = {}) {
     setTimeout(() => { if (line.parentNode) line.parentNode.removeChild(line); }, 4000);
   }
   function isTDM() {
-    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams' || teamMode === 'domination') return true;
+    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams' || teamMode === 'domination' || teamMode === 'hardpoint' || teamMode === 'hp') return true;
     if (!lastPlayers) return false;
     const teams = new Set(lastPlayers.map((p) => normTeam(p && p.team)).filter((t) => t != null));
     return teams.size > 1;
@@ -342,7 +343,7 @@ export function createUI(root, onPlay, options = {}) {
     ctx.strokeStyle = 'rgba(34,211,238,.5)'; ctx.lineWidth = 1; ctx.strokeRect(4, 4, W - 8, H - 8);
     ctx.strokeStyle = 'rgba(255,255,255,.06)';
     for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo((W / 4) * i, 0); ctx.lineTo((W / 4) * i, H); ctx.moveTo(0, (H / 4) * i); ctx.lineTo(W, (H / 4) * i); ctx.stroke(); }
-    (mm.zones || []).forEach((z) => {
+    (mm.zones || []).filter((z) => ('active' in z ? !!z.active : true)).forEach((z) => { // hardpoint: ONLY the active zone circle+progress is drawn; domination zones (no active flag) all draw
       const x = clamp(((z.x - minX) / rx) * W, 0, W), y = clamp(((z.z - minZ) / rz) * H, 0, H);
       const rr = Math.max(4, ((z.r || 6) / rx) * W);
       ctx.strokeStyle = z.owner === 'red' ? '#f87171' : z.owner === 'blue' ? '#38bdf8' : 'rgba(226,232,240,.75)';
@@ -386,6 +387,17 @@ export function createUI(root, onPlay, options = {}) {
     domEl.classList.toggle('kl-hidden', false);
     domEl.classList.toggle('winner', !!dom.winner);
   }
+  function renderHp(hp) {
+    if (!domEl) return;
+    if (!hp) { domEl.classList.add('kl-hidden'); domEl.innerHTML = ''; return; }
+    const sc = hp.scores || { red: 0, blue: 0 };
+    const active = (hp.zones || []).find((z) => z.id === hp.activeId) || (hp.zones || []).find((z) => z.active) || null;
+    const zs = active ? `${esc(active.id)}:${active.owner === 'red' ? 'R' : active.owner === 'blue' ? 'B' : '-'}${active.captureTeam ? ' ' + Math.round((Number(active.progress) || 0) * 100) + '%' : ''}` : '-';
+    const rot = hp.winner ? '' : ` ${Math.ceil(Number(hp.rotateInSec) || 0)}s`;
+    domEl.innerHTML = `<b class="r">RED ${Math.floor(Number(sc.red) || 0)}</b><span>HP ${zs}${rot}</span><b class="b">BLUE ${Math.floor(Number(sc.blue) || 0)}</b>` + (hp.winner ? `<span>WINNER ${esc(String(hp.winner).toUpperCase())}</span>` : '');
+    domEl.classList.toggle('kl-hidden', false);
+    domEl.classList.toggle('winner', !!hp.winner);
+  }
   function update(state) {
     if (!state || typeof state !== 'object' || destroyed) return;
     const now = Date.now(), dt = clamp((now - lastT) / 1000, 0, 0.1); lastT = now;
@@ -413,7 +425,9 @@ export function createUI(root, onPlay, options = {}) {
     if ('teamMode' in state) teamMode = state.teamMode;
     if ('selfName' in state) selfName = state.selfName || '';
     if ('players' in state && Array.isArray(state.players)) { lastPlayers = state.players; if (sbVisible) renderScoreboard(); }
-    if ('dom' in state) renderDom(state.dom);
+    if ('hp' in state && state.hp) renderHp(state.hp);
+    else if ('dom' in state) renderDom(state.dom);
+    else if ('hp' in state) renderHp(state.hp);
     if ('minimap' in state && state.minimap) drawMinimap(state.minimap);
     if ('announcement' in state && state.announcement) showAnnouncement(state.announcement);
     renderVignette();
