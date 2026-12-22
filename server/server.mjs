@@ -102,7 +102,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.3.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.4.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -457,7 +457,7 @@ function weaponOf(state) {
   }
   return WEAPONS.get(String(state?.weaponId || raw || '').toLowerCase()) || DEFAULT_WEAPON;
 }
-const CLS_ALIAS = { rifleman: 'assault', assault: 'assault', scout: 'scout', sniper: 'scout', marksman: 'scout', smg: 'smg', gunner: 'smg', runner: 'smg', heavy: 'breacher', breacher: 'breacher', support: 'support', medic: 'support' };
+const CLS_ALIAS = { rifleman: 'assault', assault: 'assault', scout: 'scout', sniper: 'scout', marksman: 'scout', smg: 'smg', gunner: 'smg', runner: 'smg', heavy: 'breacher', breacher: 'breacher', support: 'support', medic: 'support', duelist: 'duelist', pistol: 'duelist', sidearm: 'duelist' };
 function canonCls(cls) { return CLS_ALIAS[String(cls || '').toLowerCase()] || 'assault'; }
 
 function syncState(st) {
@@ -709,7 +709,7 @@ function domZonesForMap(mapDef) {
 }
 function initDom(room) {
   if (!isDomination(room)) { room.dom = null; return; }
-  room.dom = { zones: domZonesForMap(room.mapDef), scores: { red: 0, blue: 0 }, winner: null };
+  room.dom = { zones: domZonesForMap(room.mapDef), scores: { red: 0, blue: 0 }, winner: null, winnerCredited: false };
 }
 function domPayload(room) {
   if (!isDomination(room) || !room.dom) return null;
@@ -756,6 +756,10 @@ function stepDomination(room) {
   for (const zone of dom.zones) if (zone.owner === 'red' || zone.owner === 'blue') dom.scores[zone.owner] += TICK_DT; // 1 pt/sec/zone
   if (dom.scores.red >= DOM_WIN || dom.scores.blue >= DOM_WIN) {
     dom.winner = dom.scores.red === dom.scores.blue ? (dom.scores.red >= dom.scores.blue ? 'red' : 'blue') : (dom.scores.red > dom.scores.blue ? 'red' : 'blue');
+    if (!dom.winnerCredited) { // exactly once: the winner freeze above already fires once; this flag makes it explicit
+      dom.winnerCredited = true;
+      for (const pl of room.players.values()) if (pl.authKey && pl.team === dom.winner) creditCareer(pl.authKey, 'wins');
+    }
     broadcastEvent(room, { kind: 'domination_win', winner: dom.winner, scores: { red: q2(dom.scores.red), blue: q2(dom.scores.blue) } });
   }
 }
@@ -767,7 +771,7 @@ function scoreboardRow(pl) {
 let nextId = 1;
 const rooms = new Map(); // key `${map}:${mode}` -> room
 const BOT_NAMES = ['Viper', 'Ghost', 'Nova', 'Pixel', 'Rogue', 'Echo', 'Jolt', 'Sable', 'Orion', 'Fable', 'Kite', 'Rune', 'Vanta', 'Onyx', 'Mira', 'Koda', 'Zev', 'Iris', 'Bodhi', 'Lux', 'Tarn', 'Wex', 'Nyx', 'Pax'];
-const BOT_CLASSES = ['assault', 'smg', 'scout', 'breacher', 'support'];
+const BOT_CLASSES = ['assault', 'smg', 'scout', 'breacher', 'support', 'duelist'];
 // MODES / TEAM_MODES are defined with the other consts at the top of the file.
 
 function roomKey(map, mode) { return `${sanitizeWord(map, 'depot')}:${sanitizeWord(mode, 'ffa')}`; }
