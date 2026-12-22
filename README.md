@@ -5,7 +5,8 @@ previous run.
 
 ## Play
 - **Live:** https://ibbytheboss.github.io/klunker-v2/
-- Pick a class + map, hit PLAY, click to lock the pointer.
+- Pick a class + map, choose **FFA** or **TEAMS** (red vs blue, balanced
+  teams, friendly fire off server-side), hit PLAY, click to lock the pointer.
   WASD move · Space jump (bunny-hop!) · Shift sprint · Ctrl/C crouch +
   slide · mouse aim/fire · right mouse ADS · R reload · Tab scoreboard.
 - Authoritative online play with server bots filling the room. If the
@@ -31,7 +32,11 @@ previous run.
 - **Server** (`server/`) — authoritative Node/`ws` server, rooms by
   map+mode, 20 Hz tick, input-only clients (positions never trusted),
   server-resolved hitscan with lag rewind, bots to 8, cap 24/room,
-  `/health`, graceful SIGTERM. Bench: `cd server && npm i && node bench.mjs`.
+  `/health`, graceful SIGTERM. Two modes: **FFA** free-for-all and
+  **TEAMS** (server-balanced red/blue including bots, friendly fire off
+  on both shot paths, team on every roster/snap/scoreboard row).
+  Bench: `cd server && npm i && node bench.mjs`.
+  Tests: `node auth-test.mjs`, `node team-test.mjs`, `node store-test.mjs`.
 - **Accounts** — optional `POST /register` + `POST /login` in the lobby
   (salted scrypt hashes only, deterministic HMAC session tokens that
   survive server restarts). Guests still play instantly with no
@@ -41,9 +46,19 @@ previous run.
   `KLUNKER_DB_PATH` (default `./career.json`), loaded before listen so
   a failed load never overwrites existing state; `/health` reports
   `durable` + `durableLoaded`. Test: `node auth-test.mjs` (24 checks
-  incl. restart persistence). Note: on Render's free ephemeral
-  filesystem this file is not yet long-term durable across redeploys —
-  a persistent store is still owed before calling storage fully durable.
+  incl. restart persistence). v1.2.0 also adds an **env-gated external
+  store**: set `KLUNKER_STORE_URL` (optional `KLUNKER_STORE_TOKEN`) to a
+  hosted JSON KV (GET returns `{careers,accounts}` or empty, PUT replaces)
+  and the server loads it before listening (3 retries), merges
+  (careers by max, accounts union) before every PUT, and never PUTs
+  until a GET in the same save round succeeded; `/health` then reports
+  `externalStore`/`externalLoaded`/`durableStore`. Test:
+  `node store-test.mjs` (32 checks, mock KV). Note: until that env var
+  is set on a real hosted KV, live storage is still the local file on
+  Render's free ephemeral filesystem — restart-durable, not yet
+  redeploy-durable. Do not call accounts fully durable until a
+  register → restart → re-login round-trip passes on the deployed
+  service with the external store on.
 
 ## Run locally
 ```
@@ -56,9 +71,10 @@ cd server && npm install --omit=dev && node server.mjs   # ws://127.0.0.1:8780
 This is a strong v1 that already beats Krunker on: instant load (no
 account wall), rendering sexiness per byte (6 draw calls, sunset/ACES/AO),
 and movement depth (bhop/slide). It does **not** yet claim overall
-superiority: basic accounts + career now exist, but Krunker still wins
-on progression/skins depth, class + map/mode breadth, and player
-population, storage is not yet on a persistent store, and a
+superiority: basic accounts + career and FFA/TEAMS modes now exist, but
+Krunker still wins on progression/skins depth, class + map/mode breadth,
+and player population, live storage is not yet switched onto a
+persistent external store (code + tests ready, env activation owed), and a
 same-laptop 60+ FPS +
 gunfeel comparison against Krunker is still owed before anyone calls
 this "literally better" overall. Deploying the client is GitHub Pages on
