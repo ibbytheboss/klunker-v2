@@ -24,7 +24,7 @@ previous run.
 - **Sim** (`sim.js`) — one deterministic controller shared by client
   prediction, the authoritative server and bots: Quake/CPM movement
   (accel + friction + air control, bunny-hop, sprint-crouch slide,
-  slide-jump, crouch-jump) at fixed 1/120 substeps; 7 classes (incl. Warden, a three-round burst rifle: one press fires exactly 3 pellets 83ms apart and latches until the trigger is released; Support/LMG is now lobby-pickable too); hitscan
+  slide-jump, crouch-jump) at fixed 1/120 substeps; 8 classes (incl. Warden, a three-round burst rifle: one press fires exactly 3 pellets 83ms apart and latches until the trigger is released; Lancer, an 85 HP glass cannon with a 70-damage semi-auto Railgun; Support/LMG is now lobby-pickable too); hitscan
   weapons with falloff/bloom/recoil/ADS/headshot x2; 300 ms lag-comp rewind.
 - **World** — 15 fresh maps (Neonside, DuneWorks, Foundry, Frosthollow,
   Overpass, Canalworks, Breakwater, Skydeck, Redmesa, Quarry, Solar, Grain, Bastion, Tidemark, Highfield), each validated spawn↔spawn reachable (64/64
@@ -55,7 +55,7 @@ previous run.
   wins).
   Bench: `cd server && npm i && node bench.mjs`.
   Tests: `node auth-test.mjs`, `node team-test.mjs`, `node store-test.mjs`,
-  `node domination-test.mjs`, `node weapon-test.mjs`, `node tint-test.mjs`, `node progression-test.mjs`, `node hardpoint-test.mjs`, `node ctf-test.mjs`, `node burst-test.mjs`, `node infected-test.mjs`, `node gun-test.mjs`.
+  `node domination-test.mjs`, `node weapon-test.mjs`, `node tint-test.mjs`, `node progression-test.mjs`, `node hardpoint-test.mjs`, `node ctf-test.mjs`, `node burst-test.mjs`, `node infected-test.mjs`, `node gun-test.mjs`, `node railgun-test.mjs`.
 - **Accounts** — optional `POST /register` + `POST /login` in the lobby
   (salted scrypt hashes only, deterministic HMAC session tokens that
   survive server restarts). Guests still play instantly with no
