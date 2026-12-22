@@ -1,4 +1,4 @@
-// Klunker.io world data: twelve fresh, asymmetrical maps (9 shipped + 3 expansion III).
+// Klunker.io world data: fifteen fresh, asymmetrical maps (12 shipped + 3 expansion IV).
 // Contract: map = { id, name, spawns:[{x,y,z,yaw}], waypoints:[{x,y,z,links:[indices]}],
 //                   boxes:[{x,y,z,w,h,d,color,emissive?}] }
 // Boxes are MIN-CORNER anchored (x,y,z = minimum corner), Y up, sizes w(x) h(y) d(z).
@@ -1505,7 +1505,361 @@ function buildGrain() {
   };
 }
 
-export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain()];
+// ---------------------------------------------------------------------------
+// BASTION: fortress courtyard. A loop corridor between the outer curtain
+// (perimeter) and an inner wall rectangle with four gates, corner turrets
+// (tops 4.5) at the courtyard corners, and a raised keep (top 6) on the
+// north side reached by a south-face stair. Bounds: x in [-35,35], z in [-31,31].
+// ---------------------------------------------------------------------------
+function buildBastion() {
+  const boxes = [];
+  const GROUND = 0xa79a7d, WALL = 0x6f675a, INNER = 0x7d7466, KEEP = 0x9c927c;
+  const TURRET = 0x948a74, STAIR = 0xb0a386, CRATE = 0x8a6f4d, POLE = 0x4a4438;
+  const LAMP = 0xffc46b, SIGN = 0xff9f43;
+
+  bx(boxes, -35, -1, -31, 70, 1, 62, GROUND);
+  perimeter(boxes, -35, 35, -31, 31, 6, WALL);
+  // Inner wall rectangle (courtyard) with gates: N x 10..16, S x -14..-10 and 10..14,
+  // W z -6..-2, E z 6..10.
+  bx(boxes, -28, 0, -21, 8, 4.5, 1, INNER);
+  bx(boxes, -16, 0, -21, 26, 4.5, 1, INNER);
+  bx(boxes, 16, 0, -21, 12, 4.5, 1, INNER);
+  bx(boxes, -28, 0, 20, 14, 4.5, 1, INNER);
+  bx(boxes, -10, 0, 20, 20, 4.5, 1, INNER);
+  bx(boxes, 14, 0, 20, 14, 4.5, 1, INNER);
+  bx(boxes, -28, 0, -20, 1, 4.5, 14, INNER);
+  bx(boxes, -28, 0, -2, 1, 4.5, 22, INNER);
+  bx(boxes, 27, 0, -20, 1, 4.5, 26, INNER);
+  bx(boxes, 27, 0, 10, 1, 4.5, 10, INNER);
+  // Keep (north, top 6) + south-face stair + roof watchtower.
+  bx(boxes, -10, 0, -19, 14, 6, 10, KEEP);
+  stairs(boxes, { axis: 'z', dir: -1, from: 0, fixed: -4, width: 2, count: 12, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, -9, 6, -17, 3, 2, 3, KEEP);
+  bx(boxes, -9.3, 8, -17.3, 3.6, 0.4, 3.6, KEEP, SIGN);
+  bx(boxes, -8, 2, -8.85, 6, 1.2, 0.15, KEEP, SIGN);
+  // Corner turrets (tops 4.5) with courtyard-face stairs and roof blocks.
+  bx(boxes, -27, 0, -19, 6, 4.5, 6, TURRET);
+  bx(boxes, 21, 0, -19, 6, 4.5, 6, TURRET);
+  bx(boxes, -27, 0, 13, 6, 4.5, 6, TURRET);
+  bx(boxes, 21, 0, 13, 6, 4.5, 6, TURRET);
+  bx(boxes, -26.5, 4.5, -18.5, 2, 1, 2, TURRET);
+  bx(boxes, 25, 4.5, -18.5, 2, 1, 2, TURRET);
+  bx(boxes, -26.5, 4.5, 17.5, 2, 1, 2, TURRET);
+  bx(boxes, 25, 4.5, 17.5, 2, 1, 2, TURRET);
+  stairs(boxes, { axis: 'x', dir: -1, from: -15.44, fixed: -16.5, width: 2, count: 9, rise: 0.5, run: 0.7, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: 1, from: 14.66, fixed: -16.5, width: 2, count: 9, rise: 0.5, run: 0.7, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: -1, from: -15.44, fixed: 14.5, width: 2, count: 9, rise: 0.5, run: 0.7, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: 1, from: 14.66, fixed: 14.5, width: 2, count: 9, rise: 0.5, run: 0.7, color: STAIR });
+  // Barracks block (SE courtyard cover) + crate stacks + corner lamps.
+  bx(boxes, 12, 0, 2, 10, 3, 6, INNER);
+  bx(boxes, -24, 0, 4, 2, 1.5, 2, CRATE);
+  bx(boxes, -23.8, 1.5, 4.2, 1.6, 1.2, 1.6, CRATE);
+  bx(boxes, 20, 0, -6, 2, 1.5, 2, CRATE);
+  bx(boxes, -8, 0, 10, 2, 1.5, 2, CRATE);
+  bx(boxes, 18, 0, 18, 2, 1.5, 2, CRATE);
+  bx(boxes, -33, 0, -28, 0.25, 3, 0.25, POLE);
+  bx(boxes, -33.15, 3, -28.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 33, 0, -28, 0.25, 3, 0.25, POLE);
+  bx(boxes, 32.85, 3, -28.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 33, 0, 28, 0.25, 3, 0.25, POLE);
+  bx(boxes, 32.85, 3, 27.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -33, 0, 28, 0.25, 3, 0.25, POLE);
+  bx(boxes, -33.15, 3, 27.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-31.5, 0, -25.5],  // NW corridor
+    [13, 0, -25.5],  // N corridor
+    [31.5, 0, -25.5],  // NE corridor
+    [31.5, 0, 0],  // E corridor
+    [31.5, 0, 25.5],  // SE corridor
+    [0, 0, 25.5],  // S corridor
+    [-31.5, 0, 25.5],  // SW corridor
+    [-31.5, 0, 0],  // W corridor
+    [13, 0, -20.5],  // N gate
+    [0, 0, 6],  // centre
+    [13, 0, -15.5],  // NE turret foot
+    [-27.5, 0, -4],  // W gate
+    [27.5, 0, 8],  // E gate
+    [-12, 0, 20.5],  // S gate W
+    [12, 0, 20.5],  // S gate E
+    [-3, 0, 2],  // keep foot
+    [-3, 1, -1.125],  // keep tread 2
+    [-3, 2.5, -3.375],  // keep tread 5
+    [-3, 4, -5.625],  // keep tread 8
+    [-3, 5.5, -7.875],  // keep tread 11
+    [-3, 6, -8.625],  // keep tread 12
+    [-3, 6, -11],  // keep roof
+    [1, 6, -16],  // keep roof 2
+    [-14, 0, -15.5],  // NW turret foot
+    [-17.17, 1.5, -15.5],  // NW tread 3
+    [-21.37, 4.5, -15.5],  // NW tread 9
+    [-24, 4.5, -16],  // NW roof
+    [16.43, 1.5, -15.5],  // NE tread 3
+    [20.63, 4.5, -15.5],  // NE tread 9
+    [24, 4.5, -16],  // NE roof
+    [-14, 0, 15.5],  // SW turret foot
+    [-17.17, 1.5, 15.5],  // SW tread 3
+    [-21.37, 4.5, 15.5],  // SW tread 9
+    [-24, 4.5, 16],  // SW roof
+    [13, 0, 15.5],  // SE turret foot
+    [16.43, 1.5, 15.5],  // SE tread 3
+    [20.63, 4.5, 15.5],  // SE tread 9
+    [24, 4.5, 16],  // SE roof
+    [-18, 0, 8],  // court SW
+    [0, 0, 14],  // south court
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 0],
+    [1, 8], [8, 9], [8, 10], [9, 10], [9, 15], [9, 38], [9, 39],
+    [10, 27], [27, 28], [28, 29],
+    [11, 7], [11, 23], [11, 38], [23, 24], [24, 25], [25, 26], [23, 38],
+    [12, 3],
+    [13, 6], [13, 39], [14, 4], [14, 39], [39, 34],
+    [34, 35], [35, 36], [36, 37],
+    [30, 31], [31, 32], [32, 33], [38, 30],
+    [15, 16], [16, 17], [17, 18], [18, 19], [19, 20], [20, 21], [21, 22],
+  ];
+
+  return {
+    id: 'bastion', name: 'BASTION',
+    spawns: spawns([[-31.5, 0, -25.5], [31.5, 0, -25.5], [31.5, 0, 25.5], [-31.5, 0, 25.5], [13, 0, -25.5], [0, 0, 25.5], [-31.5, 0, 0], [31.5, 0, 0]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// TIDEMARK: harbor. Three E-W pier decks (top 1.2, z = -16/0/16) in two
+// segments split by a stepped cross-aisle at x -18..-14, end ramps at both
+// ends, warehouses on the north quay, container stacks on the lanes between
+// piers, and a crane tower (top 6) with a south-side stair and jib over the
+// north lane. Bounds: x in [-37,37], z in [-29,29].
+// ---------------------------------------------------------------------------
+function buildTidemark() {
+  const boxes = [];
+  const GROUND = 0x5e7a7a, WALL = 0x33484e, DECK = 0x8a6f52, DECK2 = 0x96795a;
+  const WH = 0x7a8894, CRANE = 0xd97b3f, STAIR = 0xa88a68;
+  const C1 = 0x3f7fbf, C2 = 0xc25a3a, C3 = 0x4f9a6a, C4 = 0xbfa03f;
+  const POLE = 0x2e3d42, LAMP = 0x9fe8ff, SIGN = 0xffd166;
+
+  bx(boxes, -37, -1, -29, 74, 1, 58, GROUND);
+  perimeter(boxes, -37, 37, -29, 29, 4, WALL);
+  for (const z of [-16, 0, 16]) {
+    bx(boxes, -31, 0, z - 2, 13, 1.2, 4, DECK);
+    bx(boxes, -14, 0, z - 2, 46, 1.2, 4, DECK2);
+    stairs(boxes, { axis: 'x', dir: 1, from: -33, fixed: z - 1, width: 2, count: 2, rise: 0.6, run: 1.0, color: STAIR });
+    stairs(boxes, { axis: 'x', dir: -1, from: 33, fixed: z - 1, width: 2, count: 2, rise: 0.6, run: 1.0, color: STAIR });
+    stairs(boxes, { axis: 'x', dir: 1, from: -18, fixed: z - 1, width: 2, count: 2, rise: 0.6, run: 2.0, color: STAIR });
+  }
+  bx(boxes, -32, 0, -26, 12, 5, 6, WH);
+  bx(boxes, 20, 0, -26, 10, 5, 6, WH);
+  bx(boxes, -32, 2.6, -20.15, 6, 1.2, 0.15, WH, SIGN);
+  bx(boxes, 16, 0, -12, 5, 6, 5, CRANE);
+  stairs(boxes, { axis: 'x', dir: 1, from: 8, fixed: -6.8, width: 2, count: 12, rise: 0.5, run: 0.65, color: STAIR });
+  bx(boxes, 6, 6.5, -10.2, 20, 0.7, 1.6, CRANE);
+  bx(boxes, 12, 6, -11, 3, 1.5, 2, CRANE);
+  bx(boxes, 15.4, 5.5, -7.5, 1.2, 0.5, 3.4, CRANE);
+  bx(boxes, -26, 0, -12.5, 2.4, 1.2, 2.4, C1);
+  bx(boxes, -25.8, 1.2, -12.3, 2.0, 1.2, 2.0, C2);
+  bx(boxes, 27, 0, -11, 2.4, 1.2, 2.4, C3);
+  bx(boxes, -24, 0, 11, 2.4, 1.2, 2.4, C4);
+  bx(boxes, -23.8, 1.2, 11.2, 2.0, 1.2, 2.0, C1);
+  bx(boxes, 24, 0, 11, 2.4, 1.2, 2.4, C2);
+  bx(boxes, -28, 0, 6, 1, 0.8, 1, WH);
+  bx(boxes, 28, 0, -6, 1, 0.8, 1, WH);
+  bx(boxes, -6, 0, -10.5, 2.4, 1.2, 2.4, C3);
+  bx(boxes, 14, 0, 8, 2.4, 1.2, 2.4, C1);
+  bx(boxes, 26, 0, -8, 2.4, 1.2, 2.4, C4);
+  bx(boxes, -26, 0, 8, 2.4, 1.2, 2.4, C2);
+  bx(boxes, 4, 0, -22, 2.4, 1.2, 2.4, C2);
+  bx(boxes, -12, 0, 22, 2.4, 1.2, 2.4, C3);
+  bx(boxes, 20, 0, 22, 2.4, 1.2, 2.4, C2);
+  bx(boxes, 20.2, 1.2, 22.2, 2.0, 1.2, 2.0, C4);
+  bx(boxes, -35, 0, -27, 0.25, 3, 0.25, POLE);
+  bx(boxes, -35.15, 3, -27.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 35, 0, -27, 0.25, 3, 0.25, POLE);
+  bx(boxes, 34.85, 3, -27.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 35, 0, 27, 0.25, 3, 0.25, POLE);
+  bx(boxes, 34.85, 3, 26.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -35, 0, 27, 0.25, 3, 0.25, POLE);
+  bx(boxes, -35.15, 3, 26.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-34, 0, -27.5],  // NW
+    [0, 0, -27.5],  // N
+    [34, 0, -27.5],  // NE
+    [34, 0, 0],  // E
+    [34, 0, 27.5],  // SE
+    [0, 0, 27.5],  // S
+    [-34, 0, 27.5],  // SW
+    [-34, 0, 0],  // W
+    [-32.48, 0.6, -16],  // N pier W tread 1
+    [-31.48, 1.2, -16],  // N pier W top
+    [-18.45, 1.2, -16],  // N pier W edge
+    [-16.98, 0.6, -16],  // N gap tread 1
+    [-14.98, 1.2, -16],  // N gap top
+    [31.52, 1.2, -16],  // N pier E top
+    [32.52, 0.6, -16],  // N pier E tread 1
+    [-32.48, 0.6, 0],  // C pier W tread 1
+    [-31.48, 1.2, 0],  // C pier W top
+    [-18.45, 1.2, 0],  // C pier W edge
+    [-16.98, 0.6, 0],  // C gap tread 1
+    [-14.98, 1.2, 0],  // C gap top
+    [31.52, 1.2, 0],  // C pier E top
+    [32.52, 0.6, 0],  // C pier E tread 1
+    [-32.48, 0.6, 16],  // S pier W tread 1
+    [-31.48, 1.2, 16],  // S pier W top
+    [-18.45, 1.2, 16],  // S pier W edge
+    [-16.98, 0.6, 16],  // S gap tread 1
+    [-14.98, 1.2, 16],  // S gap top
+    [31.52, 1.2, 16],  // S pier E top
+    [32.52, 0.6, 16],  // S pier E tread 1
+    [-16, 0, -8],  // lane N connector
+    [-16, 0, 8],  // lane S connector
+    [6, 0, -5.8],  // crane foot
+    [9.625, 1.5, -5.8],  // crane tread 3
+    [12.225, 3.5, -5.8],  // crane tread 7
+    [14.825, 5.5, -5.8],  // crane tread 11
+    [15.475, 6, -5.8],  // crane tread 12
+    [16.2, 6, -5.8],  // crane slab
+    [16.2, 6, -4.8],  // crane roof
+    [-32, 0, -8],  // west lane
+    [32, 0, -8],  // east lane
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 0],
+    [0, 8], [8, 9], [9, 10], [10, 11], [11, 12], [12, 13], [13, 14], [14, 2],
+    [7, 15], [15, 16], [16, 17], [17, 18], [18, 19], [19, 20], [20, 21], [21, 3],
+    [6, 22], [22, 23], [23, 24], [24, 25], [25, 26], [26, 27], [27, 28], [28, 4],
+    [11, 29], [18, 30], [25, 30],
+    [29, 31], [31, 32], [32, 33], [33, 34], [34, 35], [35, 36], [36, 37],
+    [29, 38], [38, 0], [38, 7], [38, 8],
+    [39, 2], [39, 3], [39, 21],
+  ];
+
+  return {
+    id: 'tidemark', name: 'TIDEMARK',
+    spawns: spawns([[-34, 0, -26], [34, 0, -26], [34, 0, 26], [-34, 0, 26], [-34, 0, 0], [34, 0, 0], [0, 0, -26], [0, 0, 26]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// HIGHFIELD: open ground. A west terrace (top 1.5) with N/S face stairs, a
+// NE mound (top 2.5) with a west-face stair, a central ridge (top 1) with
+// side steps, an office block (top 4, south-face stair), a water tower
+// (top 7, south-side stair), barn/shed cover, fences and hay bales.
+// Bounds: x in [-33,33], z in [-32,32].
+// ---------------------------------------------------------------------------
+function buildHighfield() {
+  const boxes = [];
+  const GROUND = 0x7d9a55, WALL = 0x4a5d3a, TER = 0x8aa862, MOUND = 0x93b06b;
+  const OFFICE = 0xb8b0a0, TOWER = 0x8a8f94, BARN = 0xa84a3a, STAIR = 0xa9b48a;
+  const HAY = 0xd9b95c, FENCE = 0x6e5a44, POLE = 0x3a4432, LAMP = 0xffd98a, SIGN = 0xffb84d;
+
+  bx(boxes, -33, -1, -32, 66, 1, 64, GROUND);
+  perimeter(boxes, -33, 33, -32, 32, 5, WALL);
+  bx(boxes, -33, 0, -32, 14, 1.5, 64, TER);
+  stairs(boxes, { axis: 'x', dir: -1, from: -16.3, fixed: -13, width: 2, count: 3, rise: 0.5, run: 0.9, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: -1, from: -16.3, fixed: 11, width: 2, count: 3, rise: 0.5, run: 0.9, color: STAIR });
+  bx(boxes, -28, 1.5, 18, 4, 2.5, 4, BARN);
+  bx(boxes, 20, 0, -16, 13, 2.5, 20, MOUND);
+  stairs(boxes, { axis: 'x', dir: 1, from: 16, fixed: -8, width: 2, count: 5, rise: 0.5, run: 0.8, color: STAIR });
+  bx(boxes, -2, 0, -20, 10, 4, 8, OFFICE);
+  stairs(boxes, { axis: 'z', dir: -1, from: -6, fixed: -1, width: 2, count: 8, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, -1, 2, -11.85, 4, 1.2, 0.15, OFFICE, SIGN);
+  bx(boxes, 10, 0, -18, 3, 5, 3, TOWER);
+  bx(boxes, 9.7, 5, -18.3, 3.6, 0.6, 3.6, TOWER);
+  bx(boxes, -18, 0, 14, 9, 3, 7, BARN);
+  bx(boxes, 16, 0, 22, 11, 3.5, 7, BARN);
+  bx(boxes, 10, 0, -24, 5, 3, 5, OFFICE);
+  bx(boxes, -6, 0, -2, 12, 1, 8, TER);
+  bx(boxes, -7.2, 0, 1, 1.8, 0.5, 2, STAIR);
+  bx(boxes, 5.2, 0, 1, 1.8, 0.5, 2, STAIR);
+  bx(boxes, 14, 0, 12, 6, 7, 6, TOWER);
+  stairs(boxes, { axis: 'x', dir: 1, from: 6, fixed: 18.5, width: 2, count: 14, rise: 0.5, run: 0.6, color: STAIR });
+  bx(boxes, 14, 6.5, 17.8, 2.2, 0.5, 3.6, TOWER);
+  bx(boxes, -12, 0, -22, 0.4, 6, 0.4, TOWER);
+  bx(boxes, -8, 0, -22, 0.4, 6, 0.4, TOWER);
+  bx(boxes, -11.5, 6, -22.4, 3.5, 2, 0.8, TOWER);
+  bx(boxes, -20, 0, 27.5, 12, 1.1, 0.8, FENCE);
+  bx(boxes, 31.5, 0, -24, 0.8, 1.1, 10, FENCE);
+  for (const [x, z] of [[12, 16], [-14, 24], [22, 20], [-26, -20], [26, 24], [-10, -16]]) {
+    bx(boxes, x, 0, z, 1.6, 1.2, 1.6, HAY);
+  }
+  bx(boxes, 13, 0, 24, 2, 1.5, 2, FENCE);
+  bx(boxes, -31, 0, -30, 0.25, 3, 0.25, POLE);
+  bx(boxes, -31.15, 3, -30.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 31, 0, -30, 0.25, 3, 0.25, POLE);
+  bx(boxes, 30.85, 3, -30.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 31, 0, 30, 0.25, 3, 0.25, POLE);
+  bx(boxes, 30.85, 3, 29.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -31, 0, 30, 0.25, 3, 0.25, POLE);
+  bx(boxes, -31.15, 3, 29.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-30, 1.5, -28],  // NW terrace
+    [0, 0, -29],  // N
+    [30, 0, -29],  // NE
+    [30, 0, 10],  // E
+    [30, 0, 29],  // SE
+    [0, 0, 29],  // S
+    [-30, 1.5, 28],  // SW terrace
+    [-30, 1.5, 0],  // W terrace
+    [-24, 1.5, -12],  // terrace N interior
+    [-18.53, 1.5, -12],  // stair N top
+    [-17.63, 1, -12],  // stair N mid
+    [-15.5, 0, -12],  // stair N foot
+    [-24, 1.5, 12],  // terrace S interior
+    [-18.53, 1.5, 12],  // stair S top
+    [-17.63, 1, 12],  // stair S mid
+    [-15.5, 0, 12],  // stair S foot
+    [17.2, 1, -7],  // mound tread 2
+    [18.8, 2, -7],  // mound tread 4
+    [19.6, 2.5, -7],  // mound tread 5
+    [24, 2.5, -7],  // mound top
+    [15, 0, -7],  // mound foot
+    [0, 1.5, -7.86],  // office tread 3
+    [0, 3, -10.11],  // office tread 6
+    [0, 4, -11.61],  // office tread 8
+    [3, 4, -16],  // office roof
+    [0, 0, -4],  // office foot
+    [-12, 0, 0],  // centre W
+    [12, 0, 0],  // centre E
+    [-6.6, 0.5, 2],  // ridge W step
+    [0, 1, 2],  // ridge top
+    [6.6, 0.5, 2],  // ridge E step
+    [4, 0, 19.5],  // tower foot
+    [8.1, 2, 19.5],  // tower tread 4
+    [11.1, 4.5, 19.5],  // tower tread 9
+    [13.5, 6.5, 19.5],  // tower tread 13
+    [14.1, 7, 19.5],  // tower tread 14
+    [17, 7, 15],  // tower roof
+    [-5.9, 1, 2],  // ridge W edge
+    [5.9, 1, 2],  // ridge E edge
+    [21, 0, 30.5],  // south lane
+  ];
+  const links = [
+    [0, 8], [8, 7], [7, 12], [7, 6],
+    [8, 9], [9, 10], [10, 11], [11, 1], [11, 26],
+    [12, 13], [13, 14], [14, 15], [15, 26],
+    [1, 2], [3, 4], [4, 39], [39, 5], [5, 31],
+    [26, 28], [28, 37], [37, 29], [29, 38], [38, 30], [30, 27],
+    [25, 21], [21, 22], [22, 23], [23, 24], [25, 20],
+    [27, 20], [20, 16], [16, 17], [17, 18], [18, 19], [3, 27],
+    [31, 27], [31, 32], [32, 33], [33, 34], [34, 35], [35, 36],
+  ];
+
+  return {
+    id: 'highfield', name: 'HIGHFIELD',
+    spawns: spawns([[-30, 1.5, -28], [30, 0, -29], [30, 0, 29], [-30, 1.5, 28], [-30, 1.5, 0], [0, 0, -29], [30, 0, 10], [-12, 0, 0]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain(), buildBastion(), buildTidemark(), buildHighfield()];
 
 
 // ---------------------------------------------------------------------------
