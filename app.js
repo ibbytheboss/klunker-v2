@@ -206,7 +206,7 @@ function onEvent(m){
     if(m.killer===myId){ ui.showHitmarker('kill'); audio.playKill(); }
     if(m.victim===myId){ deathAt=simT; ui.setDamage(1); }
   } else if(m.kind==='domination_win'){
-    if(career && myTeam && myTeam===m.winner) career.wins=(career.wins||0)+1; // mirror server credit (server /login stays authoritative)
+    if(career && myTeam && myTeam===m.winner){ career.wins=(career.wins||0)+1; if(typeof career.xp==='number'&&Number.isFinite(career.xp)){ career.xp=Math.max(0,Math.floor(career.xp))+100; career.level=1+Math.floor(career.xp/100); } } // mirror server credit (server /login stays authoritative)
     lastDom=lastDom||{mode:'domination',zones:[],scores:m.scores||{red:0,blue:0},winner:m.winner};
     if(ui) ui.update({announcement:{text:(m.winner||'').toUpperCase()+' WINS',sub:'domination '+Math.floor((m.scores||{}).red||0)+' - '+Math.floor((m.scores||{}).blue||0)}});
   } else if(m.kind==='spawn'){
