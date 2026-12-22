@@ -1,0 +1,17 @@
+{
+  "name": "klunker-v2-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Klunker v2 authoritative game server (ws, 20Hz tick, lag-rewind hitscan, bots)",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.mjs",
+    "bench": "node bench.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
