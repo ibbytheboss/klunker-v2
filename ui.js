@@ -4,7 +4,7 @@ const CLASSES = [
   { id: 'sniper', name: 'SNIPER', weapon: 'Bolt-Action', role: 'One-shot long-range picks', stats: { DMG: 98, RNG: 100, ROF: 18, MOB: 42 } },
   { id: 'smgrunner', name: 'SMG RUNNER', weapon: 'Compact SMG', role: 'Run-and-gun close rush', stats: { DMG: 45, RNG: 35, ROF: 90, MOB: 88 } },
   { id: 'breacher', name: 'BREACHER', weapon: 'Pump Shotgun', role: 'Door-clearing room sweeper', stats: { DMG: 92, RNG: 22, ROF: 28, MOB: 58 } },
-  { id: 'sidearm', name: 'SIDEARM', weapon: 'Machine Pistol', role: 'Fast backup, never caught empty', stats: { DMG: 38, RNG: 40, ROF: 72, MOB: 95 } },
+  { id: 'sidearm', name: 'SIDEARM', weapon: 'Sidearm Pistol', role: 'Fast backup, never caught empty', stats: { DMG: 70, RNG: 45, ROF: 65, MOB: 95 } },
 ];
 const DEFAULT_MAPS = [
   { id: 'neonside', name: 'NEONSIDE' },
