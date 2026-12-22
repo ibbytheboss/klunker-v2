@@ -37,7 +37,7 @@ let footAcc=0, wasGrounded=false, lastJump=false;
 const QS=new URLSearchParams(location.search);
 
 // ---- online state ----
-let online=false, ws=null, myId=null, myTeam=null, myTint=0, seq=0, lastSnapTick=0, lastSnapAt=0, lastDom=null, lastHp=null, lastCtf=null, lastInf=null, myInf=false;
+let online=false, ws=null, myId=null, myTeam=null, myTint=0, seq=0, lastSnapTick=0, lastSnapAt=0, lastDom=null, lastHp=null, lastCtf=null, lastInf=null, myInf=false, lastGun=null, myGunStage=0;
 let remotes=new Map(); // id -> {name,cls,bot,weapon,hp,maxHp,alive,crouch,reloading,kills,deaths,samples:[{t,x,y,z,yaw,pitch}]}
 let ammoDisplay=null, deathAt=0, lastVisualShot=-9, reloadEdge=false, cfgRef=null;
 let visBurstLeft=0, visBurstNextAt=-9, visBurstLatch=false; // online burst tracer cadence (burst weapons only)
@@ -120,7 +120,7 @@ function startOffline(cfg,note){
 function start(cfg){
   cfgRef=cfg;
   loadMap(cfg.mapId);
-  simT=0; respawnAt=0; seq=0; myId=null; myTeam=null; myTint=sanitizeTint(cfg.tint); lastDom=null; lastHp=null; lastCtf=null; lastInf=null; myInf=false; welcomed=false; wsReady=false; remotes.clear(); stats=new Map();
+  simT=0; respawnAt=0; seq=0; myId=null; myTeam=null; myTint=sanitizeTint(cfg.tint); lastDom=null; lastHp=null; lastCtf=null; lastInf=null; myInf=false; lastGun=null; myGunStage=0; welcomed=false; wsReady=false; remotes.clear(); stats=new Map();
   playing=true;
   onPlaySettings(cfg.settings);
   if(ui) ui.showHUD();
@@ -141,7 +141,7 @@ function connectOnline(cfg){
   ws.onmessage=(ev)=>{
     let m; try{m=JSON.parse(ev.data);}catch(_){return;}
     if(m.t==='welcome'){
-      welcomed=true; clearTimeout(fallback); online=true; myId=m.id; myTeam=m.team??null; myTint=sanitizeTint(m.tint); lastDom=m.dom??null; lastHp=m.hp??null; lastCtf=m.ctf??null; lastInf=m.inf??null; myInf=!!(lastInf&&Array.isArray(lastInf.infectedIds)&&lastInf.infectedIds.includes(myId)); if(me){ me.team=myTeam; me.tint=myTint; me.inf=myInf; }
+      welcomed=true; clearTimeout(fallback); online=true; myId=m.id; myTeam=m.team??null; myTint=sanitizeTint(m.tint); lastDom=m.dom??null; lastHp=m.hp??null; lastCtf=m.ctf??null; lastInf=m.inf??null; myInf=!!(lastInf&&Array.isArray(lastInf.infectedIds)&&lastInf.infectedIds.includes(myId)); lastGun=m.gun??null; { const gr=lastGun&&Array.isArray(lastGun.ladder)?lastGun.ladder.find(x=>x.id===myId):null; myGunStage=gr&&typeof gr.stage==='number'?gr.stage:0; } if(me){ me.team=myTeam; me.tint=myTint; me.inf=myInf; me.gunStage=myGunStage; }
       if(m.spawn){ me.pos={x:m.spawn.x,y:m.spawn.y,z:m.spawn.z}; me.vel={x:0,y:0,z:0}; }
       if(typeof m.spawn?.yaw==='number'){ yaw=m.spawn.yaw+Math.PI; me.yaw=yaw; }
       if(m.career) career=m.career; if(m.auth&&m.auth.name) authName=m.auth.name;
@@ -168,7 +168,7 @@ function upsertRemote(rp,seed){
   if(rp.id===myId) return;
   let r=remotes.get(rp.id);
   if(!r){ r={id:rp.id,name:rp.name,cls:rp.cls,bot:rp.bot,team:null,samples:[]}; remotes.set(rp.id,r); }
-  r.name=rp.name; r.cls=rp.cls; r.bot=rp.bot; r.team=rp.team??null; r.inf=!!rp.inf; r.tint=sanitizeTint(rp.tint); r.weapon=rp.weapon; r.hp=rp.hp; r.maxHp=rp.maxHp;
+  r.name=rp.name; r.cls=rp.cls; r.bot=rp.bot; r.team=rp.team??null; r.inf=!!rp.inf; r.gunStage=(typeof rp.gunStage==='number')?rp.gunStage:0; r.tint=sanitizeTint(rp.tint); r.weapon=rp.weapon; r.hp=rp.hp; r.maxHp=rp.maxHp;
   r.alive=rp.alive; r.crouch=rp.crouch; r.reloading=rp.reloading; r.kills=rp.kills; r.deaths=rp.deaths;
   r.samples.push({t:performance.now(),x:rp.x,y:rp.y,z:rp.z,yaw:rp.yaw,pitch:rp.pitch});
   if(r.samples.length>24) r.samples.splice(0,r.samples.length-24);
@@ -179,6 +179,7 @@ function onSnap(m){
   lastHp=('hp' in m)?(m.hp??null):lastHp;
   lastCtf=('ctf' in m)?(m.ctf??null):lastCtf;
   lastInf=('inf' in m)?(m.inf??null):lastInf;
+  lastGun=('gun' in m)?(m.gun??null):lastGun;
   lastSnapTick=m.tick||lastSnapTick; lastSnapAt=performance.now();
   const list=Array.isArray(m.players)?m.players:[];
   for(const rp of list){
@@ -189,9 +190,9 @@ function onSnap(m){
       if(d>2.0){ me.pos={x:rp.x,y:rp.y,z:rp.z}; me.vel={x:0,y:0,z:0}; }
       else if(d>0.25){ me.pos.x+=dx*0.35; me.pos.y+=dy*0.35; me.pos.z+=dz*0.35; }
       const wasAlive=me.alive;
-      myTeam=rp.team??myTeam; me.team=myTeam; myInf=!!rp.inf; me.inf=myInf; myTint=sanitizeTint(rp.tint); me.tint=myTint; me.hp=rp.hp; me.maxHp=rp.maxHp||me.maxHp; me.alive=!!rp.alive; me.reloading=!!rp.reloading;
+      myTeam=rp.team??myTeam; me.team=myTeam; myInf=!!rp.inf; me.inf=myInf; myGunStage=(typeof rp.gunStage==='number')?rp.gunStage:myGunStage; me.gunStage=myGunStage; myTint=sanitizeTint(rp.tint); me.tint=myTint; me.hp=rp.hp; me.maxHp=rp.maxHp||me.maxHp; me.alive=!!rp.alive; me.reloading=!!rp.reloading;
       me.crouched=!!rp.crouch;
-      if(me.weaponId&&rp.weapon&&rp.weapon!==me.weaponId){ /* class fixed at join; ignore */ }
+      if(rp.weapon&&SIM_WEAPONS[rp.weapon]&&me.weaponId!==rp.weapon){ me.weapon=SIM_WEAPONS[rp.weapon]; me.weaponId=rp.weapon; me.ammoInMag=(typeof rp.ammo==='number')?rp.ammo:SIM_WEAPONS[rp.weapon].magSize; me.reserveAmmo=SIM_WEAPONS[rp.weapon].reserveAmmo; me.reloading=false; me.reloadEndsAt=0; me._semiLatch=false; me._burstLatch=false; me._burstLeft=0; me._burstNextAt=-9; } // gun game: server stage weapon governs (class weapon only until first gun snap); no-op in other modes where weapon never changes
       ammoDisplay=rp.ammo;
       if(wasAlive&&!me.alive){ deathAt=simT; ui.setDamage(1); }
       if(!wasAlive&&me.alive){ ui.setRespawn(null); audio.playSpawn(); }
@@ -232,6 +233,15 @@ function onEvent(m){
     if(career && mySide===m.winner){ career.wins=(career.wins||0)+1; if(typeof career.xp==='number'&&Number.isFinite(career.xp)){ career.xp=Math.max(0,Math.floor(career.xp))+100; career.level=1+Math.floor(career.xp/100); } } // mirror server credit only when my side won (server /login stays authoritative)
     lastInf=lastInf||{mode:'infected',infectedIds:[],infectedCount:(m.scores||{}).infected||0,survivors:(m.scores||{}).survivors||0,roundEndsInSec:0,winner:m.winner,scores:m.scores||{survivors:0,infected:0}};
     if(ui) ui.update({announcement:{text:(m.winner==='infected'?'INFECTED':'SURVIVORS')+' WIN',sub:'infection '+(m.scores||{}).survivors+' survivors - '+(m.scores||{}).infected+' infected'}});
+  } else if(m.kind==='gun_advance'){ // announce-only; snap/lastGun carries the new stage
+    const nm=(m.id===myId)?'YOU':((remotes.get(m.id)||{}).name||('Player '+m.id));
+    if(ui) ui.update({announcement:{text:nm.toUpperCase()+' ADVANCED',sub:'stage '+(m.stage??'?')+' \u00B7 '+(m.weapon||'')}});
+  } else if(m.kind==='gun_win'){
+    if(career && myId && m.winner===myId){ career.wins=(career.wins||0)+1; if(typeof career.xp==='number'&&Number.isFinite(career.xp)){ career.xp=Math.max(0,Math.floor(career.xp))+100; career.level=1+Math.floor(career.xp/100); } } // mirror server credit only when I won (server /login stays authoritative)
+    lastGun=lastGun||{mode:'gun',stages:['pistol','burstrifle','rifle','smg','shotgun','lmg','sniper'],ladder:m.ladder||[],winStage:m.winStage??6,winner:m.winner};
+    if(lastGun&&m.winner!=null) lastGun.winner=m.winner;
+    const wn=m.winner===myId?'YOU':((remotes.get(m.winner)||{}).name||('Player '+m.winner));
+    if(ui) ui.update({announcement:{text:wn.toUpperCase()+' WINS',sub:'gun game'}});
   } else if(m.kind==='spawn'){
     if(m.id===myId&&typeof m.x==='number'){ me.pos={x:m.x,y:m.y,z:m.z}; me.vel={x:0,y:0,z:0}; me.alive=true; ui.setRespawn(null); }
   }
@@ -242,7 +252,7 @@ function sendInput(inp){
 }
 
 ui=createUI($('ui'),cfg=>{ start(cfg); },{maps:MAPS.map(m=>({id:m.id,name:m.name})),onAuth:klunkerAuth});
-window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get dom(){return lastDom;},get hp(){return lastHp;},get ctf(){return lastCtf;},get inf(){return lastInf;},get myInf(){return myInf;},get career(){return career;},get authName(){return authName;},get myTint(){return myTint;}};
+window.__klunkerV2={get ready(){return !!me&&playing;},get online(){return online;},get myId(){return myId;},get me(){return me;},get map(){return map;},get remotes(){return remotes.size;},get serverTick(){return lastSnapTick;},get dom(){return lastDom;},get hp(){return lastHp;},get ctf(){return lastCtf;},get inf(){return lastInf;},get myInf(){return myInf;},get gun(){return lastGun;},get myGunStage(){return myGunStage;},get career(){return career;},get authName(){return authName;},get myTint(){return myTint;}};
 
 document.addEventListener('keydown',e=>{ keys[e.code]=true; if(e.code==='KeyR') reloadEdge=true; });
 document.addEventListener('keyup',e=>{ keys[e.code]=false; });
@@ -407,8 +417,8 @@ function frame(){
     const spread=me.ads?0.12:clamp((me.bloomDeg||0)/2+Math.hypot(me.vel.x,me.vel.z)/28,0,1);
     let scoreRows, dots;
     if(online){
-      scoreRows=[{name:me.name,kills:(stats.get('me')||{}).kills||0,deaths:(stats.get('me')||{}).deaths||0,score:(stats.get('me')||{}).kills||0,ping:0,team:myTeam,inf:myInf,tint:myTint,isSelf:true}];
-      for(const r of remotes.values()) scoreRows.push({name:r.name,kills:r.kills||0,deaths:r.deaths||0,score:r.kills||0,ping:0,team:r.team??null,inf:!!r.inf,tint:sanitizeTint(r.tint),isSelf:false});
+      scoreRows=[{name:me.name,kills:(stats.get('me')||{}).kills||0,deaths:(stats.get('me')||{}).deaths||0,score:(stats.get('me')||{}).kills||0,ping:0,team:myTeam,inf:myInf,gunStage:myGunStage,tint:myTint,isSelf:true}];
+      for(const r of remotes.values()) scoreRows.push({name:r.name,kills:r.kills||0,deaths:r.deaths||0,score:r.kills||0,ping:0,team:r.team??null,inf:!!r.inf,gunStage:(typeof r.gunStage==='number')?r.gunStage:0,tint:sanitizeTint(r.tint),isSelf:false});
       scoreRows.sort((a,b)=>b.kills-a.kills);
       dots=remotes.size?[...remotes.values()].filter(r=>r.alive).map(r=>{ const q=remoteInterp(r,performance.now()); return q?{id:r.id,x:q.x,z:q.z,team:r.team??null,inf:!!r.inf,tint:sanitizeTint(r.tint),self:false,yaw:q.yaw}:null; }).filter(Boolean):[];
       dots.push({id:myId,x:me.pos.x,z:me.pos.z,team:myTeam,inf:myInf,tint:myTint,self:true,yaw});
@@ -418,7 +428,7 @@ function frame(){
     }
     const w=SIM_WEAPONS[me.weaponId];
     ui.update({health:Math.ceil(me.hp),maxHealth:me.maxHp,ammo:online?(ammoDisplay??me.ammoInMag):me.ammoInMag,reserve:w?w.reserveAmmo:0,reloading:me.reloading,weaponName:(me.weapon?me.weapon.name:me.weaponId),spread,alive:me.alive,respawnIn:me.alive?null:Math.max(0,3-(simT-deathAt)),
-      players:scoreRows,selfName:me.name,myTeam,teamMode:lastInf?'infected':(lastCtf?'ctf':(lastHp?'hardpoint':(lastDom?'domination':(myTeam?'teams':null)))),dom:lastDom,hp:lastHp,ctf:lastCtf,inf:lastInf,myInf,minimap:{bounds,dots,zones:lastHp?lastHp.zones:(lastDom?lastDom.zones:null),bases:lastCtf?lastCtf.bases:null,flags:lastCtf?lastCtf.flags:null}});
+      players:scoreRows,selfName:me.name,myTeam,teamMode:lastGun?'gun':(lastInf?'infected':(lastCtf?'ctf':(lastHp?'hardpoint':(lastDom?'domination':(myTeam?'teams':null))))),dom:lastDom,hp:lastHp,ctf:lastCtf,inf:lastInf,myInf,gun:lastGun,myGunStage,minimap:{bounds,dots,zones:lastHp?lastHp.zones:(lastDom?lastDom.zones:null),bases:lastCtf?lastCtf.bases:null,flags:lastCtf?lastCtf.flags:null}});
     if(me.alive) ui.setRespawn(null);
   }
 }
