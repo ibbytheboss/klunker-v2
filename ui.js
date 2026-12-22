@@ -150,7 +150,7 @@ export function createUI(root, onPlay, options = {}) {
   let selectedClass = 'rifleman', selectedMap = maps[0].id, mode = 'ffa', selectedTint = 0;
   try { const ti = Number((typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.tint') : null)); if (Number.isInteger(ti) && ti >= 0 && ti < TINT_PALETTE.length) selectedTint = ti; } catch (_) {}
   let destroyed = false, hudVisible = false, sbVisible = false;
-  let lastPlayers = null, teamMode = null, selfName = '', dmg = 0, lowAlpha = 0, maxHealth = 100;
+  let lastPlayers = null, teamMode = null, lastCtf = null, lastCtfTeam = null, selfName = '', dmg = 0, lowAlpha = 0, maxHealth = 100;
   let lastT = Date.now(), annTimer = null, annKey = '', hmTimer = null, respawnVal = null;
 
   const lobby = document.createElement('div');
@@ -166,7 +166,8 @@ export function createUI(root, onPlay, options = {}) {
       <button type="button" class="kl-seg-btn kl-selected" data-mode="ffa" aria-pressed="true">FFA</button>
       <button type="button" class="kl-seg-btn" data-mode="teams" aria-pressed="false">TEAMS</button>
       <button type="button" class="kl-seg-btn" data-mode="domination" aria-pressed="false">DOMINATION</button>
-      <button type="button" class="kl-seg-btn" data-mode="hardpoint" aria-pressed="false">HARDPOINT</button></div>
+      <button type="button" class="kl-seg-btn" data-mode="hardpoint" aria-pressed="false">HARDPOINT</button>
+      <button type="button" class="kl-seg-btn" data-mode="ctf" aria-pressed="false">CAPTURE THE FLAG</button></div>
     <div class="kl-sec">Settings</div><div class="kl-settings">
       <label class="kl-set">Sensitivity <span><output class="kl-sens-val">1.0</output></span><input type="range" class="kl-sens" min="0.1" max="5" step="0.1" value="1.0"></label>
       <label class="kl-set">FOV <span><output class="kl-fov-val">100</output></span><input type="range" class="kl-fov" min="60" max="120" step="1" value="100"></label>
@@ -305,7 +306,7 @@ export function createUI(root, onPlay, options = {}) {
     setTimeout(() => { if (line.parentNode) line.parentNode.removeChild(line); }, 4000);
   }
   function isTDM() {
-    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams' || teamMode === 'domination' || teamMode === 'hardpoint' || teamMode === 'hp') return true;
+    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams' || teamMode === 'domination' || teamMode === 'hardpoint' || teamMode === 'hp' || teamMode === 'ctf' || teamMode === 'capture') return true;
     if (!lastPlayers) return false;
     const teams = new Set(lastPlayers.map((p) => normTeam(p && p.team)).filter((t) => t != null));
     return teams.size > 1;
@@ -351,6 +352,24 @@ export function createUI(root, onPlay, options = {}) {
       if (z.captureTeam) { ctx.beginPath(); ctx.arc(x, y, rr, -1.571, -1.571 + 6.283 * clamp(Number(z.progress) || 0, 0, 1)); ctx.stroke(); }
       ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText(z.id || '', x, y + 3);
     });
+    (mm.bases ? ['red', 'blue'].map((t) => ({ team: t, ...mm.bases[t] })) : []).forEach((b) => {
+      const x = clamp(((b.x - minX) / rx) * W, 0, W), y = clamp(((b.z - minZ) / rz) * H, 0, H);
+      const rr = Math.max(4, ((b.r || 6) / rx) * W);
+      ctx.strokeStyle = b.team === 'red' ? '#f87171' : '#38bdf8'; ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, y, rr, 0, 6.283); ctx.stroke();
+      ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold 9px system-ui'; ctx.textAlign = 'center'; ctx.fillText(b.team === 'red' ? 'R' : 'B', x, y + 3);
+    });
+    (mm.flags ? ['red', 'blue'].map((t) => ({ team: t, ...mm.flags[t] })) : []).forEach((f) => {
+      let fx = f.x, fz = f.z;
+      if (f.state === 'carried' && f.carrierId != null && Array.isArray(mm.dots)) {
+        const carrier = mm.dots.find((d) => d.id === f.carrierId);
+        if (carrier) { fx = carrier.x; fz = carrier.z; }
+      }
+      const x = clamp(((fx - minX) / rx) * W, 0, W), y = clamp(((fz - minZ) / rz) * H, 0, H);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(0.785); // diamond flag dot
+      ctx.fillStyle = f.state === 'carried' ? '#fbbf24' : (f.team === 'red' ? '#ef4444' : '#0ea5e9');
+      ctx.fillRect(-3, -3, 6, 6); ctx.restore();
+    });
     (mm.dots || []).forEach((d) => {
       const x = clamp(((d.x - minX) / rx) * W, 0, W), y = clamp(((d.z - minZ) / rz) * H, 0, H);
       const t = normTeam(d.team);
@@ -386,6 +405,17 @@ export function createUI(root, onPlay, options = {}) {
     domEl.innerHTML = `<b class="r">RED ${Math.floor(Number(sc.red) || 0)}</b><span>${zs}</span><b class="b">BLUE ${Math.floor(Number(sc.blue) || 0)}</b>` + (dom.winner ? `<span>WINNER ${esc(String(dom.winner).toUpperCase())}</span>` : '');
     domEl.classList.toggle('kl-hidden', false);
     domEl.classList.toggle('winner', !!dom.winner);
+  }
+  function renderCtf(ctf, myTeamHint) {
+    if (!domEl) return;
+    if (!ctf) { domEl.classList.add('kl-hidden'); domEl.innerHTML = ''; return; }
+    const sc = ctf.scores || { red: 0, blue: 0 };
+    const mt = myTeamHint || lastCtfTeam || null;
+    const fmtFlag = (team, label) => { const f = (ctf.flags || {})[team]; if (!f) return `${label}: -`; const who = f.carrierId != null ? ` by ${f.carrierId}` : ''; return `${label} ${f.state}${who}`; };
+    const flagLine = mt ? `${fmtFlag(mt, 'YOUR FLAG')} \u00B7 ${fmtFlag(mt === 'red' ? 'blue' : 'red', 'ENEMY FLAG')}` : `${fmtFlag('red', 'RED FLAG')} \u00B7 ${fmtFlag('blue', 'BLUE FLAG')}`;
+    domEl.innerHTML = `<b class="r">RED ${Math.floor(Number(sc.red) || 0)}</b><span>CTF ${esc(flagLine)}</span><b class="b">BLUE ${Math.floor(Number(sc.blue) || 0)}</b>` + (ctf.winner ? `<span>WINNER ${esc(String(ctf.winner).toUpperCase())}</span>` : '');
+    domEl.classList.toggle('kl-hidden', false);
+    domEl.classList.toggle('winner', !!ctf.winner);
   }
   function renderHp(hp) {
     if (!domEl) return;
@@ -425,9 +455,11 @@ export function createUI(root, onPlay, options = {}) {
     if ('teamMode' in state) teamMode = state.teamMode;
     if ('selfName' in state) selfName = state.selfName || '';
     if ('players' in state && Array.isArray(state.players)) { lastPlayers = state.players; if (sbVisible) renderScoreboard(); }
-    if ('hp' in state && state.hp) renderHp(state.hp);
+    if ('ctf' in state && state.ctf) { lastCtf = state.ctf; if ('myTeam' in state) lastCtfTeam = state.myTeam || lastCtfTeam; else if (Array.isArray(state.players)) { const meRow = state.players.find((x) => x.isSelf); if (meRow) lastCtfTeam = normTeam(meRow.team) === 1 ? 'red' : normTeam(meRow.team) === 0 ? 'blue' : lastCtfTeam; } renderCtf(lastCtf); }
+    else if ('hp' in state && state.hp) renderHp(state.hp);
     else if ('dom' in state) renderDom(state.dom);
     else if ('hp' in state) renderHp(state.hp);
+    else if ('ctf' in state) renderCtf(state.ctf);
     if ('minimap' in state && state.minimap) drawMinimap(state.minimap);
     if ('announcement' in state && state.announcement) showAnnouncement(state.announcement);
     renderVignette();
