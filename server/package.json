@@ -1,6 +1,6 @@
 {
   "name": "klunker-v2-server",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "private": true,
   "type": "module",
   "description": "Klunker v2 authoritative game server (ws, 20Hz tick, lag-rewind hitscan, bots, teams mode, accounts)",
@@ -19,7 +19,8 @@
     "progression-test": "node progression-test.mjs",
     "hardpoint-test": "node hardpoint-test.mjs",
     "ctf-test": "node ctf-test.mjs",
-    "burst-test": "node burst-test.mjs"
+    "burst-test": "node burst-test.mjs",
+    "infected-test": "node infected-test.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"
