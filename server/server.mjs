@@ -102,7 +102,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.5.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.6.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -154,7 +154,7 @@ function normalizeKey(name) {
 // if the stored salt/hash changes.
 const DB_PATH = process.env.KLUNKER_DB_PATH ? path.resolve(process.env.KLUNKER_DB_PATH) : path.join(HERE, 'career.json');
 const accounts = {}; // normalized name -> { salt, hash, name (display), createdAt }
-const careers = {};  // normalized name -> { kills, deaths, matches, wins }
+const careers = {};  // normalized name -> { kills, deaths, matches, wins, xp } (level is derived, never stored)
 let durableLoaded = false; // true only after the initial load succeeded
 let durable = false;       // true once durable storage is loaded & writable
 let saveTimer = null;
@@ -173,17 +173,26 @@ if (externalUrl && !/^https?:\/\//i.test(externalUrl)) {
 }
 const EXTERNAL_URL = externalUrl && /^https?:\/\//i.test(externalUrl) ? externalUrl : null;
 
-function emptyCareer() { return { kills: 0, deaths: 0, matches: 0, wins: 0 }; }
+function emptyCareer() { return { kills: 0, deaths: 0, matches: 0, wins: 0, xp: 0 }; }
+function saneXp(v) { return typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.floor(v)) : 0; }
+function levelForXp(xp) { return 1 + Math.floor(saneXp(xp) / 100); }
+function publicCareer(c) { const out = { ...c, xp: saneXp(c?.xp) }; out.level = levelForXp(out.xp); return out; }
 function saneCount(v) { const n = Math.round(num(v, 0)); return Number.isFinite(n) && n > 0 ? n : 0; }
 function saneCareer(c) {
   if (!c || typeof c !== 'object' || Array.isArray(c)) return emptyCareer();
-  return { kills: saneCount(c.kills), deaths: saneCount(c.deaths), matches: saneCount(c.matches), wins: saneCount(c.wins) };
+  return { kills: saneCount(c.kills), deaths: saneCount(c.deaths), matches: saneCount(c.matches), wins: saneCount(c.wins), xp: saneXp(c.xp) };
 }
-function ensureCareer(key) { if (!careers[key]) careers[key] = emptyCareer(); return careers[key]; }
+function ensureCareer(key) { if (!careers[key]) careers[key] = emptyCareer(); else careers[key].xp = saneXp(careers[key].xp); return careers[key]; }
 function creditCareer(key, field) {
   if (!key) return;
   const c = ensureCareer(key);
   c[field] = saneCount(c[field]) + 1;
+  scheduleSave();
+}
+function addXp(key, amount) {
+  if (!key) return;
+  const c = ensureCareer(key);
+  c.xp = saneXp(c.xp) + saneXp(amount);
   scheduleSave();
 }
 function hashPassword(password, salt) { return crypto.scryptSync(String(password), salt, SCRYPT_KEYLEN); }
@@ -270,6 +279,7 @@ function mergeLoadedStore(raw) {
     local.deaths = Math.max(local.deaths, remote.deaths);
     local.matches = Math.max(local.matches, remote.matches);
     local.wins = Math.max(local.wins, remote.wins);
+    local.xp = Math.max(saneXp(local.xp), remote.xp);
   }
   for (const [k, v] of Object.entries(rawAccounts)) {
     const key = normalizeKey(k);
@@ -762,7 +772,7 @@ function stepDomination(room) {
     dom.winner = dom.scores.red === dom.scores.blue ? (dom.scores.red >= dom.scores.blue ? 'red' : 'blue') : (dom.scores.red > dom.scores.blue ? 'red' : 'blue');
     if (!dom.winnerCredited) { // exactly once: the winner freeze above already fires once; this flag makes it explicit
       dom.winnerCredited = true;
-      for (const pl of room.players.values()) if (pl.authKey && pl.team === dom.winner) creditCareer(pl.authKey, 'wins');
+      for (const pl of room.players.values()) if (pl.authKey && pl.team === dom.winner) { creditCareer(pl.authKey, 'wins'); addXp(pl.authKey, 100); }
     }
     broadcastEvent(room, { kind: 'domination_win', winner: dom.winner, scores: { red: q2(dom.scores.red), blue: q2(dom.scores.blue) } });
   }
@@ -1086,6 +1096,7 @@ function resolveShot(room, shooter, input) {
         victim.deaths += 1;
         shooter.kills += 1;
         creditCareer(shooter.authKey, 'kills');
+        if (shooter.id !== victim.id) addXp(shooter.authKey, 25);
         creditCareer(victim.authKey, 'deaths');
         victim.respawnAtTick = room.tick + RESPAWN_TICKS;
         broadcastEvent(room, {
@@ -1155,6 +1166,7 @@ function resolveShot(room, shooter, input) {
       victim.deaths += 1;
       shooter.kills += 1;
       creditCareer(shooter.authKey, 'kills');
+      if (shooter.id !== victim.id) addXp(shooter.authKey, 25);
       creditCareer(victim.authKey, 'deaths');
       victim.respawnAtTick = room.tick + RESPAWN_TICKS;
       broadcastEvent(room, {
@@ -1310,11 +1322,11 @@ function handleAuthBody(res, pathname, body) {
     accounts[key] = { salt, hash, name: sanitizeName(body.name), createdAt: Date.now() };
     const career = ensureCareer(key);
     scheduleSave();
-    return sendJson(res, 200, { ok: true, name: accounts[key].name, token: tokenFor(key, accounts[key]), career: { ...career } });
+    return sendJson(res, 200, { ok: true, name: accounts[key].name, token: tokenFor(key, accounts[key]), career: publicCareer(career) });
   }
   const acct = accounts[key];
   if (!acct || !verifyPassword(acct, password)) return sendJson(res, 401, { ok: false, error: 'invalid_credentials' });
-  return sendJson(res, 200, { ok: true, name: acct.name, token: tokenFor(key, acct), career: { ...ensureCareer(key) } });
+  return sendJson(res, 200, { ok: true, name: acct.name, token: tokenFor(key, acct), career: publicCareer(ensureCareer(key)) });
 }
 
 const httpServer = http.createServer((req, res) => {
@@ -1411,7 +1423,7 @@ wss.on('connection', (ws) => {
         career = ensureCareer(authKey);
         career.matches = saneCount(career.matches) + 1;
         scheduleSave();
-        career = { ...career };
+        career = publicCareer(career);
       }
       // Honour a spawn yaw hint from the sim spawn; drop any client position.
       clientRecs.set(ws, rec);
