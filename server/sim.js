@@ -48,6 +48,7 @@ export const CLASSES = {
   support:  { name: 'Support',  hp: 110, weapon: 'lmg',     runSpeed: 6.7, sprintSpeed: 7.9, crouchSpeed: 2.8, jumpVel: 7.3, airCapSpeed: 2.6, groundAccel: 12, airAccel: 9,  hardCap: 12.2, slideBoost: 1.3, slideFriction: 1.0, slideMinSpeed: 6.5 },
   duelist:  { name: 'Duelist',  hp: 95,  weapon: 'pistol',  runSpeed: 7.6, sprintSpeed: 9.0, crouchSpeed: 3.4, jumpVel: 8.1, airCapSpeed: 3.0, groundAccel: 16, airAccel: 11, hardCap: 14.0, slideBoost: 1.9, slideFriction: 0.85, slideMinSpeed: 7.4 },
   warden:   { name: 'Warden',   hp: 105, weapon: 'burstrifle', runSpeed: 7.1, sprintSpeed: 8.4, crouchSpeed: 3.0, jumpVel: 7.6, airCapSpeed: 2.9, groundAccel: 15, airAccel: 10, hardCap: 13.0, slideBoost: 1.6, slideFriction: 0.85, slideMinSpeed: 6.9 },
+  lancer:   { name: 'Lancer',   hp: 85, weapon: 'railgun', runSpeed: 7.7, sprintSpeed: 9.1, crouchSpeed: 3.2, jumpVel: 8.0, airCapSpeed: 3.0, groundAccel: 16, airAccel: 11, hardCap: 14.0, slideBoost: 1.9, slideFriction: 0.85, slideMinSpeed: 7.4 },
 };
 
 // Spread/recoil in DEGREES; times in ms fields follow the *Ms naming, sim `now` is seconds.
@@ -114,6 +115,15 @@ export const WEAPONS = {
     recoilPerShotDeg: 1.0, recoilCapDeg: 5.0, recoilTauSec: 0.2,
     adsFovDeg: 48, adsSensFactor: 0.60, adsSpreadMult: 0.58, moveSpreadMult: 1.9,
     sightTimeMs: 130, swapMs: 320,
+  },
+  railgun: {
+    id: 'railgun', name: 'Railgun', damage: 70, pellets: 1, rpm: 45, mode: 'semi',
+    magSize: 5, reserveAmmo: 25, reloadMs: 2800,
+    falloffStart: 40, falloffEnd: 90, falloffMinMult: 0.7, maxRange: 200,
+    spreadBaseDeg: 0.15, spreadMaxDeg: 0.60, bloomPerShotDeg: 0.45, spreadRecoveryDegPerSec: 1.5,
+    recoilPerShotDeg: 3.5, recoilCapDeg: 3.5, recoilTauSec: 0.60,
+    adsFovDeg: 22, adsSensFactor: 0.25, adsSpreadMult: 0.35, moveSpreadMult: 3.0,
+    sightTimeMs: 180, swapMs: 400,
   },
 };
 
