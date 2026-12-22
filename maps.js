@@ -1,4 +1,4 @@
-// Klunker.io world data: twenty-one fresh, asymmetrical maps (18 shipped + 3 expansion VI).
+// Klunker.io world data: twenty-four fresh, asymmetrical maps (21 shipped + 3 expansion VII).
 // Contract: map = { id, name, spawns:[{x,y,z,yaw}], waypoints:[{x,y,z,links:[indices]}],
 //                   boxes:[{x,y,z,w,h,d,color,emissive?}] }
 // Boxes are MIN-CORNER anchored (x,y,z = minimum corner), Y up, sizes w(x) h(y) d(z).
@@ -2626,7 +2626,429 @@ function buildSequoia() {
   };
 }
 
-export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain(), buildBastion(), buildTidemark(), buildHighfield(), buildAshenvale(), buildCrossdock(), buildPinecrest(), buildEmberyard(), buildHarborline(), buildSequoia()];
+// ---------------------------------------------------------------------------
+// CANYONWORKS: desert canyon gully. Layered mesas west (top 2) and east
+// (top 3), a north plateau (top 1), a mid-canyon bridge (deck top 2.5) over
+// the darker gully strip with stairs at both ends, rockfall slabs and
+// boulders as cover. Bounds: x in [-36,36], z in [-31,31].
+// ---------------------------------------------------------------------------
+function buildCanyonworks() {
+  const boxes = [];
+  const GROUND = 0xc47a3d, WALL = 0x7a3b26, GULLY = 0x9c5c30,
+    MESA = 0xa84f30, MESA2 = 0xb85c34, PLAT = 0xcc8348,
+    STRATA = 0xe0a458, STRATA2 = 0xd98d4c, ROCK = 0x8a5a40,
+    ROCK2 = 0x96684a, DECK = 0x8a6238, DECK2 = 0x744e2c,
+    STAIR = 0xd9a05f, POLE = 0x5d3a24, LAMP = 0xffbe6e;
+
+  bx(boxes, -36, -1, -31, 72, 1, 62, GROUND);
+  perimeter(boxes, -36, 36, -31, 31, 5, WALL);
+  bx(boxes, -5, 0, -30, 10, 0.12, 60, GULLY);
+  bx(boxes, -34, 0, -27, 18, 2, 16, MESA);
+  bx(boxes, -15.85, 0.7, -22, 0.15, 0.45, 7, STRATA);
+  bx(boxes, -15.85, 1.35, -19, 0.15, 0.45, 5, STRATA2);
+  stairs(boxes, { axis: 'z', dir: -1, from: -7.6, fixed: -24, width: 3, count: 4, rise: 0.5, run: 0.95, color: STAIR });
+  bx(boxes, -30, 2, -24, 4, 1.3, 4, ROCK);
+  bx(boxes, -20, 2, -14, 3, 1.1, 3, ROCK2);
+  bx(boxes, 16, 0, 10, 18, 3, 18, MESA2);
+  bx(boxes, 15.85, 0.8, 16, 0.15, 0.5, 8, STRATA);
+  bx(boxes, 15.85, 1.7, 20, 0.15, 0.5, 6, STRATA2);
+  bx(boxes, 26, 3, 22, 4, 1.2, 4, ROCK);
+  bx(boxes, 20, 3, 20, 3, 1, 3, ROCK2);
+  stairs(boxes, { axis: 'x', dir: 1, from: 12.4, fixed: 17, width: 3, count: 6, rise: 0.5, run: 0.65, color: STAIR });
+  bx(boxes, -6, 0, -24, 20, 1, 10, PLAT);
+  stairs(boxes, { axis: 'z', dir: -1, from: -11.2, fixed: 2, width: 2.5, count: 2, rise: 0.5, run: 1.4, color: STAIR });
+  bx(boxes, -17, 2.15, -2, 34, 0.35, 4, DECK);
+  bx(boxes, -17, 2.5, -2, 34, 0.45, 0.3, DECK2);
+  bx(boxes, -17, 2.5, 1.7, 34, 0.45, 0.3, DECK2);
+  bx(boxes, -12, 0, -1.4, 1.4, 2.15, 2.8, ROCK);
+  bx(boxes, -4, 0, -1.4, 1.4, 2.15, 2.8, ROCK2);
+  bx(boxes, 4, 0, -1.4, 1.4, 2.15, 2.8, ROCK);
+  bx(boxes, 12, 0, -1.4, 1.4, 2.15, 2.8, ROCK2);
+  stairs(boxes, { axis: 'x', dir: 1, from: -21.25, fixed: -1, width: 2, count: 5, rise: 0.5, run: 0.85, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: -1, from: 21.25, fixed: -1, width: 2, count: 5, rise: 0.5, run: 0.85, color: STAIR });
+  bx(boxes, -24, 0, 22, 7, 1.1, 3.5, ROCK);
+  bx(boxes, -22.5, 1.1, 22.8, 4.5, 1, 2, ROCK2);
+  bx(boxes, -21, 2.1, 23.3, 2.5, 0.9, 1.4, ROCK);
+  bx(boxes, 20, 0, -26, 6, 1.2, 3, ROCK2);
+  bx(boxes, 21.5, 1.2, -25.2, 3.5, 1, 1.8, ROCK);
+  bx(boxes, -28, 0, 6, 2.2, 1.5, 2.2, ROCK);
+  bx(boxes, 24, 0, -12, 2.2, 1.4, 2.2, ROCK2);
+  bx(boxes, -12, 0, 18, 2, 1.3, 2, ROCK);
+  bx(boxes, 8, 0, 24, 2.2, 1.5, 2.2, ROCK);
+  bx(boxes, -18, 0, -6, 1.8, 1.2, 1.8, ROCK2);
+  bx(boxes, 14, 0, -16, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, 28, 0, 2, 2, 1.4, 2, ROCK2);
+  bx(boxes, -30, 0, -2, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, 2, 0, 12, 1.8, 1.2, 1.8, ROCK2);
+  bx(boxes, -27.8, 1.5, 6.2, 1.6, 1, 1.6, ROCK2);
+  bx(boxes, 24.2, 1.4, -11.8, 1.6, 0.9, 1.6, ROCK);
+  bx(boxes, -2, 0, 29.85, 5, 1.6, 0.15, STRATA);
+  bx(boxes, 18, 0, -30, 5, 1.6, 0.15, STRATA2);
+  bx(boxes, 18, 3, 24, 2, 1, 2, ROCK);
+  bx(boxes, -28, 0, 12.5, 2, 1, 2, ROCK2);
+  bx(boxes, 10, 0, -8, 2.2, 1.4, 2.2, ROCK);
+  bx(boxes, -13, 0, 23.5, 2, 1.2, 2, ROCK2);
+  bx(boxes, 30, 0, -20, 2, 1.4, 2, ROCK);
+  bx(boxes, -8, 0, 8, 2.2, 1.5, 2.2, ROCK2);
+  bx(boxes, 6, 1, -22, 2, 1, 2, ROCK);
+  bx(boxes, -30, 2, -14, 1.8, 1, 1.8, ROCK);
+  bx(boxes, 24, 0, 6, 1.8, 1.2, 1.8, ROCK2);
+  bx(boxes, -18, 2, -24, 2, 1, 2, ROCK);
+  bx(boxes, -20, 0, 25.5, 2.2, 1.4, 2.2, ROCK2);
+  bx(boxes, -34.6, 0, -29.6, 0.25, 3.2, 0.25, POLE);
+  bx(boxes, -34.75, 3.2, -29.75, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 34.6, 0, -29.6, 0.25, 3.2, 0.25, POLE);
+  bx(boxes, 34.45, 3.2, -29.75, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 34.6, 0, 29.6, 0.25, 3.2, 0.25, POLE);
+  bx(boxes, 34.45, 3.2, 29.45, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -34.6, 0, 29.6, 0.25, 3.2, 0.25, POLE);
+  bx(boxes, -34.75, 3.2, 29.45, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-33, 0, -28],  // 0
+    [20, 0, -28],  // 1
+    [33, 0, -28],  // 2
+    [33, 0, 0],  // 3
+    [30, 3, 12],  // 4
+    [0, 0.12, 28],  // 5
+    [-33, 0, 28],  // 6
+    [-33, 0, 10],  // 7
+    [-22.5, 0, -6.2],  // 8
+    [-22.5, 0.5, -8.055],  // 9
+    [-22.5, 1.0, -9.005],  // 10
+    [-22.5, 1.5, -9.955],  // 11
+    [-22.5, 2.0, -10.905],  // 12
+    [-25, 2, -19],  // 13
+    [11.5, 0, 18.5],  // 14
+    [12.745, 0.5, 18.5],  // 15
+    [13.395, 1.0, 18.5],  // 16
+    [14.045, 1.5, 18.5],  // 17
+    [14.695, 2.0, 18.5],  // 18
+    [15.345, 2.5, 18.5],  // 19
+    [15.995, 3.0, 18.5],  // 20
+    [25, 3, 19],  // 21
+    [3.25, 0.12, -10],  // 22
+    [3.25, 0.5, -11.8],  // 23
+    [3.25, 1.0, -13.28],  // 24
+    [3.25, 1, -16],  // 25
+    [-22.8, 0, 0],  // 26
+    [-20.805, 0.5, 0],  // 27
+    [-19.955, 1.0, 0],  // 28
+    [-19.105, 1.5, 0],  // 29
+    [-17.405, 2.5, 0],  // 30
+    [-16.5, 2.5, 0],  // 31
+    [0, 2.5, 0],  // 32
+    [16.5, 2.5, 0],  // 33
+    [17.445, 2.5, 0],  // 34
+    [19.105, 1.5, 0],  // 35
+    [19.955, 1.0, 0],  // 36
+    [20.805, 0.5, 0],  // 37
+    [22.8, 0, 0],  // 38
+    [14, 0, 26],  // 39
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 38],
+    [4, 20], [5, 6], [5, 39], [6, 7],
+    [7, 8], [8, 9], [8, 22], [8, 26],
+    [9, 10], [10, 11], [11, 12], [12, 13],
+    [14, 15], [14, 39], [15, 16], [16, 17],
+    [17, 18], [18, 19], [19, 20], [20, 21],
+    [21, 4], [22, 23], [23, 24], [24, 25],
+    [26, 27], [27, 28], [28, 29], [29, 30],
+    [30, 31], [31, 32], [32, 33], [33, 34],
+    [34, 35], [35, 36], [36, 37], [37, 38],
+  ];
+
+  return {
+    id: 'canyonworks', name: 'CANYONWORKS',
+    spawns: spawns([[-33, 0, -28], [33, 0, -28], [33, 0, 0], [-33, 0, 28], [-22.5, 0, -6.2], [22.8, 0, 0], [3.25, 0.12, -10], [14, 0, 26]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// LOCKYARD: canal lock yard. A central canal strip with low side walls and
+// two deck bridges (top 1) with square-on end stairs, raised west/east lock
+// chambers (top 2) with water inset and perpendicular stairs, sluice gate
+// frames north and south, two gatehouses (top 3) with stairs, towpaths.
+// Bounds: x in [-35,35], z in [-29,29].
+// ---------------------------------------------------------------------------
+function buildLockyard() {
+  const boxes = [];
+  const GROUND = 0x5f7263, WALL = 0x3d4a42, WATER = 0x1f6f7a,
+    CHAMBER = 0x82907e, CHAMBER2 = 0x6e7d6a, DECK = 0x8a7a5c,
+    GATE = 0x4a5d58, GATE2 = 0x5d7268, GH = 0x8f7f63,
+    GHROOF = 0x634e3d, STAIR = 0xb3a67f, TOW = 0xa39a7d,
+    BARREL = 0x77664e, BARREL2 = 0x69808a, POLE = 0x35423c,
+    FOAM = 0xbfe8e0, LAMP = 0xffd9a0;
+
+  bx(boxes, -35, -1, -29, 70, 1, 58, GROUND);
+  perimeter(boxes, -35, 35, -29, 29, 5, WALL);
+  bx(boxes, -3, 0, -29, 6, 0.12, 58, WATER);
+  bx(boxes, -3, 0.12, -28, 0.15, 0.15, 56, WATER, FOAM);
+  bx(boxes, 2.85, 0.12, -28, 0.15, 0.15, 56, WATER, FOAM);
+  bx(boxes, 4, 0, -28, 2, 0.08, 56, TOW);
+  bx(boxes, -6, 0, -28, 2, 0.08, 56, TOW);
+  bx(boxes, 3, 0, -29, 1, 1.2, 15.5, GATE);
+  bx(boxes, -4, 0, -29, 1, 1.2, 15.5, GATE);
+  bx(boxes, 3, 0, -10.5, 1, 1.2, 21, GATE);
+  bx(boxes, -4, 0, -10.5, 1, 1.2, 21, GATE);
+  bx(boxes, 3, 0, 13.5, 1, 1.2, 15.5, GATE);
+  bx(boxes, -4, 0, 13.5, 1, 1.2, 15.5, GATE);
+  bx(boxes, -7, 0, -13.5, 14, 1, 3, DECK);
+  bx(boxes, -7, 0, 10.5, 14, 1, 3, DECK);
+  stairs(boxes, { axis: 'x', dir: 1, from: -11, fixed: -13, width: 2, count: 2, rise: 0.5, run: 2, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: -1, from: 11, fixed: -13, width: 2, count: 2, rise: 0.5, run: 2, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: 1, from: -11, fixed: 11.5, width: 2, count: 2, rise: 0.5, run: 2, color: STAIR });
+  stairs(boxes, { axis: 'x', dir: -1, from: 11, fixed: 11.5, width: 2, count: 2, rise: 0.5, run: 2, color: STAIR });
+  bx(boxes, -28, 0, -24, 14, 2, 16, CHAMBER);
+  bx(boxes, -26, 2, -22, 10, 0.12, 12, WATER);
+  stairs(boxes, { axis: 'z', dir: -1, from: -4.4, fixed: -22, width: 2, count: 4, rise: 0.5, run: 0.9, color: STAIR });
+  bx(boxes, 14, 0, 8, 14, 2, 16, CHAMBER2);
+  bx(boxes, 16, 2, 10, 10, 0.12, 12, WATER);
+  stairs(boxes, { axis: 'z', dir: 1, from: 4.4, fixed: 20, width: 2, count: 4, rise: 0.5, run: 0.9, color: STAIR });
+  bx(boxes, -26, 0, 14, 12, 3, 9, GH);
+  bx(boxes, -26, 3, 14, 12, 0.6, 0.5, GHROOF);
+  bx(boxes, -26, 3, 22.5, 12, 0.6, 0.5, GHROOF);
+  bx(boxes, -24, 3, 20, 1.5, 1.2, 1.5, GHROOF);
+  stairs(boxes, { axis: 'x', dir: -1, from: -9.5, fixed: 17, width: 2, count: 6, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, 16, 0, -24, 12, 3, 9, GH);
+  bx(boxes, 16, 3, -24, 12, 0.6, 0.5, GHROOF);
+  bx(boxes, 16, 3, -15.5, 12, 0.6, 0.5, GHROOF);
+  bx(boxes, 25, 3, -21, 1.5, 1.2, 1.5, GHROOF);
+  stairs(boxes, { axis: 'x', dir: 1, from: 11.5, fixed: -21, width: 2, count: 6, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, -4.6, 0, -22.4, 1.2, 3.6, 1.2, GATE2);
+  bx(boxes, 3.4, 0, -22.4, 1.2, 3.6, 1.2, GATE2);
+  bx(boxes, -4.6, 3.6, -23, 10.4, 0.5, 2.2, GATE);
+  bx(boxes, -3.4, 2.8, -22, 6.8, 0.4, 0.5, GATE2);
+  bx(boxes, -4.6, 0, 21.2, 1.2, 3.6, 1.2, GATE2);
+  bx(boxes, 3.4, 0, 21.2, 1.2, 3.6, 1.2, GATE2);
+  bx(boxes, -4.6, 3.6, 20.9, 10.4, 0.5, 2.2, GATE);
+  bx(boxes, -3.4, 2.8, 21.9, 6.8, 0.4, 0.5, GATE2);
+  bx(boxes, -18, 0, -4, 2.2, 1.3, 2.2, BARREL);
+  bx(boxes, 26, 0, 4, 2.2, 1.3, 2.2, BARREL2);
+  bx(boxes, -12, 0, 24, 2, 1.2, 2, BARREL);
+  bx(boxes, 12, 0, -26, 2, 1.2, 2, BARREL2);
+  bx(boxes, -30, 0, 6, 2, 1.4, 2, BARREL);
+  bx(boxes, 28.5, 0, -14, 2, 1.4, 2, BARREL2);
+  bx(boxes, -14, 0, -18, 2.2, 1.3, 2.2, BARREL);
+  bx(boxes, 14, 0, 26, 2, 1.2, 2, BARREL2);
+  bx(boxes, -6, 0, -26, 2, 1.2, 2, BARREL);
+  bx(boxes, 8, 0, 24, 2.2, 1.4, 2.2, BARREL2);
+  bx(boxes, -24, 0, 26, 2, 1.2, 2, BARREL);
+  bx(boxes, 25, 0, 6, 2.2, 1.4, 2.2, BARREL2);
+  bx(boxes, -18, 0, 24, 1.6, 1.4, 1.6, BARREL2);
+  bx(boxes, -17.8, 1.4, 24.2, 1.2, 1, 1.2, BARREL);
+  bx(boxes, 18, 0, -12, 1.6, 1.4, 1.6, BARREL);
+  bx(boxes, 18.2, 1.4, -11.8, 1.2, 1, 1.2, BARREL2);
+  bx(boxes, -9, 0, -24, 2, 1.2, 2, BARREL2);
+  bx(boxes, -33.5, 0, -27.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, -33.65, 3, -27.65, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 33.5, 0, -27.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, 33.35, 3, -27.65, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 33.5, 0, 27.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, 33.35, 3, 27.35, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -33.5, 0, 27.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, -33.65, 3, 27.35, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-32, 0, -26],  // 0
+    [32, 0, -26],  // 1
+    [32, 0, 26],  // 2
+    [-32, 0, 26],  // 3
+    [-31, 0, -4],  // 4
+    [31, 0, -6],  // 5
+    [-5, 0.08, -20],  // 6
+    [-5, 0.08, 5],  // 7
+    [-5, 0.08, 20],  // 8
+    [5, 0.08, -20],  // 9
+    [5, 0.08, 5],  // 10
+    [5, 0.08, 20],  // 11
+    [-12.5, 0, -12],  // 12
+    [-7.98, 1, -12],  // 13
+    [-5.5, 1, -12],  // 14
+    [5.5, 1, -12],  // 15
+    [8.02, 1, -12],  // 16
+    [12.5, 0, -12],  // 17
+    [-12.5, 0, 12.5],  // 18
+    [-7.98, 1, 12.5],  // 19
+    [-5.5, 1, 12.5],  // 20
+    [5.5, 1, 12.5],  // 21
+    [8.02, 1, 12.5],  // 22
+    [12.5, 0, 12.5],  // 23
+    [-21, 0, -3],  // 24
+    [-21, 1, -5.73],  // 25
+    [-21, 2, -7.53],  // 26
+    [-21, 2, -9],  // 27
+    [21, 0, 3],  // 28
+    [21, 1, 5.77],  // 29
+    [21, 2, 7.57],  // 30
+    [21, 2, 9],  // 31
+    [-8.5, 0, 18],  // 32
+    [-11.355, 1.5, 18],  // 33
+    [-13.605, 3, 18],  // 34
+    [10.5, 0, -20],  // 35
+    [13.395, 1.5, -20],  // 36
+    [15.645, 3, -20],  // 37
+    [-17, 3, 18],  // 38
+    [18, 3, -20],  // 39
+  ];
+  const links = [
+    [0, 4], [1, 5], [2, 5], [3, 4],
+    [4, 24], [5, 17], [5, 28],
+    [6, 12], [7, 12], [7, 18], [7, 24],
+    [8, 18], [8, 32],
+    [9, 17], [9, 35],
+    [10, 17], [10, 23], [10, 28],
+    [11, 23],
+    [12, 13], [13, 14], [14, 15], [15, 16], [16, 17],
+    [18, 19], [19, 20], [20, 21], [21, 22], [22, 23],
+    [24, 25], [25, 26], [26, 27],
+    [28, 29], [29, 30], [30, 31],
+    [32, 18], [32, 33], [33, 34], [34, 38],
+    [35, 36], [36, 37], [37, 39],
+  ];
+
+  return {
+    id: 'lockyard', name: 'LOCKYARD',
+    spawns: spawns([[-32, 0, -26], [32, 0, -26], [32, 0, 26], [-32, 0, 26], [-21, 0, -3], [21, 0, 3], [-8.5, 0, 18], [10.5, 0, -20]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// WINDSPIRE: hilltop windmill clearing. NW terrace (top 1.5) and SE terrace
+// (top 2) with perpendicular stairs, a central stone spire platform (top 3)
+// with square-on stairs and a same-top slab, NE raised tower deck (top 4)
+// whose south edge meets the top tread, stone walls, hay bales and rocks.
+// Bounds: x in [-33,33], z in [-30,30].
+// ---------------------------------------------------------------------------
+function buildWindspire() {
+  const boxes = [];
+  const GROUND = 0x7e9a5a, WALL = 0x5d6e52, TER = 0x93aa6b,
+    TER2 = 0xa3b878, STONE = 0x9aa08f, STONE2 = 0x8b8f83,
+    SPIRE = 0xb8bfae, SPIRE2 = 0xa8a894, DECK = 0xa67c52,
+    STAIR = 0xc0ac7e, HAY = 0xd9be6e, HAY2 = 0xc9a958,
+    ROCK = 0x909684, POLE = 0x4a5a44, BLADE = 0xe8e2d2,
+    LAMP = 0xffdc8a;
+
+  bx(boxes, -33, -1, -30, 66, 1, 60, GROUND);
+  perimeter(boxes, -33, 33, -30, 30, 5, WALL);
+  bx(boxes, -32, 0, -29, 16, 1.5, 14, TER);
+  stairs(boxes, { axis: 'x', dir: -1, from: -13, fixed: -23, width: 2, count: 3, rise: 0.5, run: 1.0, color: STAIR });
+  bx(boxes, -32, 1.5, -26, 3, 1.2, 3, HAY);
+  bx(boxes, 15, 0, 16, 16, 2, 13, TER2);
+  stairs(boxes, { axis: 'z', dir: 1, from: 12, fixed: 21, width: 2, count: 4, rise: 0.5, run: 1.0, color: STAIR });
+  bx(boxes, 26, 2, 24, 3, 1.2, 3, HAY2);
+  bx(boxes, -4, 0, -6, 9, 3, 7.55, SPIRE);
+  bx(boxes, -2.5, 2.5, -4.5, 6, 0.5, 6.05, SPIRE2);
+  bx(boxes, -1.2, 3, -3.2, 2.4, 1.8, 2.4, STONE);
+  bx(boxes, -1.2, 4.8, -3.2, 2.4, 0.4, 2.4, STONE2);
+  bx(boxes, -1.8, 3.2, -2.2, 3.2, 1.1, 0.3, BLADE);
+  bx(boxes, -1.9, 3.65, -2.2, 0.3, 0.2, 0.3, BLADE);
+  stairs(boxes, { axis: 'z', dir: -1, from: 6.4, fixed: -1, width: 2.4, count: 6, rise: 0.5, run: 0.8333333333333333, color: STAIR });
+  bx(boxes, 18, 3.5, -26, 10, 0.5, 4.9, DECK);
+  bx(boxes, 18.4, 0, -25.6, 0.4, 3.5, 0.4, STONE2);
+  bx(boxes, 27.2, 0, -25.6, 0.4, 3.5, 0.4, STONE2);
+  bx(boxes, 18.4, 0, -21.8, 0.4, 3.5, 0.4, STONE2);
+  bx(boxes, 27.2, 0, -21.8, 0.4, 3.5, 0.4, STONE2);
+  stairs(boxes, { axis: 'z', dir: -1, from: -16.4, fixed: 21, width: 2, count: 8, rise: 0.5, run: 0.6666666666666667, color: STAIR });
+  bx(boxes, 24, 4, -24, 2.5, 0.3, 2.5, BLADE);
+  bx(boxes, 18.5, 4, -25, 2, 1, 2, STONE);
+  bx(boxes, -18, 0, -18, 2.2, 1.4, 2.2, STONE2);
+  bx(boxes, 6, 0, -16, 2, 1.4, 2, STONE);
+  bx(boxes, -10, 0, 10, 2.2, 1.3, 2.2, STONE);
+  bx(boxes, 12, 0, 6, 1.8, 1.2, 1.8, STONE2);
+  bx(boxes, -28, 0, 2, 1.8, 1.3, 1.8, ROCK);
+  bx(boxes, 28, 0, -8, 1.8, 1.3, 1.8, ROCK);
+  bx(boxes, -2, 0, 18, 1.8, 1.2, 1.8, STONE);
+  bx(boxes, 26, 0, 26, 1.8, 1.4, 1.8, ROCK);
+  bx(boxes, -24, 0, 23, 2, 1.4, 2, STONE2);
+  bx(boxes, 6, 0, 24, 2, 1.3, 2, STONE);
+  bx(boxes, -14, 0, -26, 2.2, 1.5, 2.2, STONE2);
+  bx(boxes, 14, 0, -8, 2.2, 1.4, 2.2, STONE);
+  bx(boxes, -22, 0, -6, 1.8, 1.2, 1.8, HAY2);
+  bx(boxes, -6, 0, 12, 2, 1.3, 2, HAY);
+  bx(boxes, 18, 0, 12, 1.8, 1.2, 1.8, HAY2);
+  bx(boxes, -28, 0, 15, 2, 1.5, 2, STONE);
+  bx(boxes, 30, 0, 8, 2, 1.4, 2, STONE2);
+  bx(boxes, -18, 0, 20, 2, 1.2, 2, HAY);
+  bx(boxes, 4, 0, -20, 2.2, 1.5, 2.2, STONE2);
+  bx(boxes, 24, 0, -16, 1.6, 1.2, 1.6, HAY);
+  bx(boxes, -13, 0, 4, 6, 1.1, 1.4, DECK);
+  bx(boxes, 10, 0, 20, 5, 1.1, 1.4, DECK);
+  bx(boxes, -31.5, 0, -28.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, -31.65, 3, -28.65, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 31.5, 0, -28.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, 31.35, 3, -28.65, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 31.5, 0, 28.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, 31.35, 3, 28.35, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -31.5, 0, 28.5, 0.25, 3, 0.25, POLE);
+  bx(boxes, -31.65, 3, 28.35, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-29, 1.5, -22],  // 0
+    [4, 0, -27],  // 1
+    [30, 0, -27],  // 2
+    [30, 0, 0],  // 3
+    [24, 2, 26],  // 4
+    [-1, 0, 27],  // 5
+    [-30, 0, 27],  // 6
+    [-30, 0, 0],  // 7
+    [-12, 0, -22],  // 8
+    [-13.48, 0.5, -22],  // 9
+    [-14.48, 1.0, -22],  // 10
+    [-15.48, 1.5, -22],  // 11
+    [-20, 1.5, -22],  // 12
+    [22, 0, 11],  // 13
+    [22, 1, 13.52],  // 14
+    [22, 2, 15.52],  // 15
+    [22, 2, 19],  // 16
+    [21, 1, -17.38],  // 17
+    [21, 2, -18.72],  // 18
+    [21, 3, -20.05],  // 19
+    [21, 4, -21.38],  // 20
+    [0.2, 0, 7.5],  // 21
+    [0.2, 1.5, 4.34],  // 22
+    [0.2, 3, 1.83],  // 23
+    [0.2, 3, 0.5],  // 24
+    [-20, 0, 2],  // 25
+    [-16, 0, 14],  // 26
+    [8, 0, -12],  // 27
+    [14, 0, 4],  // 28
+    [-8, 0, -18],  // 29
+    [2, 0, 14],  // 30
+    [18, 0, -18],  // 31
+    [-28, 0, -8],  // 32
+    [10, 0, -22],  // 33
+    [-29, 0, 14],  // 34
+    [14, 0, 26],  // 35
+    [28, 0, 14],  // 36
+    [-12, 0, 20],  // 37
+    [22, 0, -15.5],  // 38
+  ];
+  const links = [
+    [0, 12], [1, 8], [1, 29], [1, 33], [2, 3],
+    [3, 31], [3, 36], [4, 16], [5, 6],
+    [5, 35], [6, 7], [7, 25], [7, 32], [8, 9],
+    [9, 10], [10, 11], [11, 12], [13, 14], [13, 36],
+    [14, 15], [15, 16], [17, 18], [18, 19], [19, 20],
+    [21, 22], [22, 23], [23, 24], [25, 26], [25, 29],
+    [27, 29], [27, 31], [28, 30], [30, 37], [31, 38], [38, 17],
+    [32, 29], [26, 37], [21, 30], [34, 26],
+  ];
+
+  return {
+    id: 'windspire', name: 'WINDSPIRE',
+    spawns: spawns([[-29, 1.5, -22], [30, 0, -27], [24, 2, 26], [-30, 0, 27], [-30, 0, 0], [22, 0, -15.5], [-12, 0, -22], [22, 0, 11]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain(), buildBastion(), buildTidemark(), buildHighfield(), buildAshenvale(), buildCrossdock(), buildPinecrest(), buildEmberyard(), buildHarborline(), buildSequoia(), buildCanyonworks(), buildLockyard(), buildWindspire()];
 
 
 // ---------------------------------------------------------------------------
