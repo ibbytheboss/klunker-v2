@@ -1,6 +1,6 @@
 {
   "name": "klunker-v2-server",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "private": true,
   "type": "module",
   "description": "Klunker v2 authoritative game server (ws, 20Hz tick, lag-rewind hitscan, bots, teams mode, accounts)",
