@@ -1,4 +1,4 @@
-// Klunker.io world data: fifteen fresh, asymmetrical maps (12 shipped + 3 expansion IV).
+// Klunker.io world data: eighteen fresh, asymmetrical maps (15 shipped + 3 expansion V).
 // Contract: map = { id, name, spawns:[{x,y,z,yaw}], waypoints:[{x,y,z,links:[indices]}],
 //                   boxes:[{x,y,z,w,h,d,color,emissive?}] }
 // Boxes are MIN-CORNER anchored (x,y,z = minimum corner), Y up, sizes w(x) h(y) d(z).
@@ -1859,7 +1859,381 @@ function buildHighfield() {
   };
 }
 
-export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain(), buildBastion(), buildTidemark(), buildHighfield()];
+// ---------------------------------------------------------------------------
+// ASHENVALE: ash-flat gully. A sunken trench (floor top 0.12) runs north-south
+// west of centre with wall gaps at its south end, a ruined tower (top 5) in the
+// NW with an east-face stair, a ruined chimney (top 4) in the SE with a west-face
+// stair, and a raised ridge (top 3) along the east side reached by west-face,
+// north-end and south-end stairs. Bounds: x in [-36,36], z in [-32,32].
+// ---------------------------------------------------------------------------
+function buildAshenvale() {
+  const boxes = [];
+  const GROUND = 0x877d70, WALL = 0x5c5348, RUIN = 0x9a8f7d, RIDGE = 0x776652;
+  const RUBBLE = 0xa08b6d, ASHDARK = 0x4e463c, STAIR = 0x8a7a63, CRATE = 0xb09a7a;
+  const POLE = 0x3f382e, LAMP = 0xffb35c, EMBER = 0xff7a3c;
+
+  bx(boxes, -36, -1, -32, 72, 1, 64, GROUND);
+  perimeter(boxes, -36, 36, -32, 32, 5, WALL);
+  // Ruined tower (NW, top 5) + east-face stair + roof caps.
+  bx(boxes, -30, 0, -26, 10, 5, 12, RUIN);
+  bx(boxes, -29.5, 5, -25.5, 3, 0.8, 3, RUBBLE);
+  bx(boxes, -24, 5, -16, 2.5, 1, 2.5, RUBBLE);
+  stairs(boxes, { axis: 'z', dir: -1, from: -13, fixed: -19.8, width: 2, count: 10, rise: 0.5, run: 0.75, color: STAIR });
+  bx(boxes, -20.55, 4.5, -21.5, 2.75, 0.5, 2.2, RUIN);
+  bx(boxes, -20, 2.5, -26, 0.15, 1, 3, RUIN, EMBER);
+  // Ruined chimney (SE, top 4) + west-face stair.
+  bx(boxes, 10, 0, 18, 4, 4, 8, RUIN);
+  bx(boxes, 11.5, 4, 20, 2.8, 0.5, 3, RUBBLE);
+  stairs(boxes, { axis: 'z', dir: 1, from: 14, fixed: 7.8, width: 2, count: 8, rise: 0.5, run: 0.7, color: STAIR });
+  bx(boxes, 6, 3.5, 18.9, 4.2, 0.5, 2.2, RUIN);
+  // Raised east ridge (top 3) + west-face, north-end and south-end stairs.
+  bx(boxes, 18, 0, -24, 16, 3, 48, RIDGE);
+  stairs(boxes, { axis: 'z', dir: -1, from: 4, fixed: 15.8, width: 2, count: 6, rise: 0.5, run: 0.9, color: STAIR });
+  stairs(boxes, { axis: 'z', dir: 1, from: -29.2, fixed: 30, width: 2, count: 6, rise: 0.5, run: 0.9, color: STAIR });
+  stairs(boxes, { axis: 'z', dir: -1, from: 29.4, fixed: 24, width: 2, count: 6, rise: 0.5, run: 0.9, color: STAIR });
+  bx(boxes, 16.8, 2.5, -2.4, 3.2, 0.5, 2.2, RIDGE);
+  bx(boxes, 17.85, 1, -18, 0.15, 0.8, 4, RIDGE, EMBER);
+  // Sunken gully floor (top 0.12) + east/west walls with south gap.
+  bx(boxes, -11, 0, -24, 6, 0.12, 30, ASHDARK);
+  bx(boxes, -5, 0, -24, 1, 1.8, 20, RUIN);
+  bx(boxes, -11, 0, 2, 1, 1.8, 18, RUIN);
+  // Ruined walls and cover.
+  bx(boxes, -16, 0, -20, 1, 3.5, 14, RUIN);
+  bx(boxes, -14, 0, -28, 20, 2.5, 1, RUIN);
+  bx(boxes, -24, 0, 24, 16, 3, 1, RUIN);
+  bx(boxes, -6, 0, -6, 6, 2.2, 5, RUBBLE);
+  bx(boxes, -14, 0, 20, 4, 0.3, 3, RUBBLE);
+  bx(boxes, -35.4, 0, 8, 1.6, 1.6, 2, CRATE);
+  bx(boxes, -35.2, 1.6, 8.2, 1.6, 1.4, 1.6, CRATE);
+  bx(boxes, 24, 0, -27, 2, 1.6, 2, CRATE);
+  bx(boxes, -28, 0, 10, 2, 1.6, 2, CRATE);
+  bx(boxes, 12, 0, 25, 2.5, 1.8, 2, CRATE);
+  bx(boxes, -20, 0, 27, 2, 1.6, 2, CRATE);
+  bx(boxes, 28, 0, 10, 2, 1.6, 2, CRATE);
+  bx(boxes, -35.4, 0, -12, 1.6, 1.6, 2, CRATE);
+  bx(boxes, 4, 0, -20, 2, 1.4, 2, CRATE);
+  bx(boxes, -12, 0, 14, 2, 1.4, 2, CRATE);
+  bx(boxes, 14, 0, -8, 2, 1.4, 2, CRATE);
+  bx(boxes, -26, 0, -4, 2, 1.4, 2, CRATE);
+  // Ridge-top hash poles with ember caps.
+  bx(boxes, 29, 3, -0.3, 0.25, 2.4, 0.25, POLE);
+  bx(boxes, 28.85, 5.4, -0.45, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 29.8, 3, -17.3, 0.25, 2.4, 0.25, POLE);
+  bx(boxes, 29.65, 5.4, -17.45, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 29.5, 3, 14.8, 0.25, 2.4, 0.25, POLE);
+  bx(boxes, 29.35, 5.4, 14.65, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 21, 3, 8.8, 0.25, 2.4, 0.25, POLE);
+  bx(boxes, 20.85, 5.4, 8.65, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-33, 0, -29],  // 0 NW
+    [0, 0, -29],  // 1 N
+    [33, 0, -29],  // 2 NE
+    [33, 0, 29],  // 3 SE
+    [0, 0, 29],  // 4 S
+    [-33, 0, 29],  // 5 SW
+    [-33, 0, 0],  // 6 W
+    [-18.8, 0, -12.4],  // 7 tower foot
+    [-18.8, 2, -15.605],  // 8 tower tread 4
+    [-18.8, 4, -18.605],  // 9 tower tread 8
+    [-18.8, 5, -20.105],  // 10 tower tread 10
+    [-21, 5, -20.3],  // 11 tower landing
+    [-27, 5, -17],  // 12 tower roof W
+    [8.8, 0, 13.4],  // 13 chimney foot
+    [8.8, 2, 16.47],  // 14 chimney tread 4
+    [8.8, 4, 19.27],  // 15 chimney tread 8
+    [9, 4, 20],  // 16 chimney landing
+    [-8, 0.12, -20],  // 17 gully N
+    [-8, 0.12, 0],  // 18 gully mid
+    [-8, 0.12, 5],  // 19 gully S
+    [16.8, 0, 4.6],  // 20 ridge W foot
+    [16.8, 1.5, 1.77],  // 21 ridge W tread 3
+    [16.8, 3, -0.93],  // 22 ridge W tread 6
+    [19, 3, -1.3],  // 23 ridge W landing
+    [31, 0, -30.4],  // 24 ridge N foot
+    [31, 1.5, -26.93],  // 25 ridge N tread 3
+    [31, 3, -24.23],  // 26 ridge N tread 6
+    [28, 3, -20],  // 27 ridge top N
+    [25, 0, 30.4],  // 28 ridge S foot
+    [25, 1.5, 27.17],  // 29 ridge S tread 3
+    [25, 3, 24.47],  // 30 ridge S tread 6
+    [25, 3, 21],  // 31 ridge top S
+    [2, 0, 0],  // 32 centre
+    [8, 0, -2],  // 33 mid E
+    [-13, 0, -2],  // 34 west lane interior
+    [-17, 0, -4],  // 35 ruin SW gap
+    [-17, 0, -28],  // 36 north gap
+    [12, 0, -27],  // 37 NE gap
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 24], [4, 5], [5, 6], [6, 0],
+    [24, 25], [25, 26], [26, 27], [27, 23], [23, 31], [31, 30], [30, 29], [29, 28], [28, 3], [28, 4],
+    [20, 32], [20, 33], [20, 21], [21, 22], [22, 23],
+    [7, 8], [8, 9], [9, 10], [10, 11], [11, 12],
+    [35, 7], [34, 35], [6, 34], [5, 34],
+    [34, 18], [32, 18], [32, 19], [17, 18], [18, 19], [17, 36], [36, 0], [36, 1],
+    [32, 33], [32, 37], [37, 1], [37, 24], [32, 13], [32, 4],
+    [13, 14], [14, 15], [15, 16],
+  ];
+
+  return {
+    id: 'ashenvale', name: 'ASHENVALE',
+    spawns: spawns([[-33, 0, -29], [33, 0, -29], [33, 0, 29], [-33, 0, 29], [-33, 0, 0], [0, 0, 29], [-18.8, 0, -12.4], [8.8, 0, 13.4]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// CROSSDOCK: perpendicular loading lanes. Four dock platforms (top 1.5) face
+// the centre crossroads from W/E/N/S, each with a square-on stair; a raised
+// loading perch (top 3) in the NE with a south stair; container stacks line
+// the ring lanes. Bounds: x in [-36,36], z in [-30,30].
+// ---------------------------------------------------------------------------
+function buildCrossdock() {
+  const boxes = [];
+  const GROUND = 0x9aa0a3, WALL = 0x64707d, DOCK = 0xb5522d, DOTEAL = 0x2e7f86;
+  const STAIR = 0xc79a2e, PERCH = 0x7a4a8c, PGREEN = 0x4a7a3a;
+  const C1 = 0x2e7f86, C2 = 0xb5522d, C3 = 0xc79a2e, C4 = 0x7a4a8c, C5 = 0x4a7a3a;
+  const POLE = 0x39424a, LAMP = 0xffbf69, SIGN = 0xe8e0cc;
+
+  bx(boxes, -36, -1, -30, 72, 1, 60, GROUND);
+  perimeter(boxes, -36, 36, -30, 30, 5, WALL);
+  // Docks (top 1.5) with square-on stairs.
+  bx(boxes, -18, 0, -8, 6, 1.5, 6, DOCK);
+  stairs(boxes, { axis: 'x', dir: 1, from: -22, fixed: -6, width: 2, count: 3, rise: 0.5, run: 1.4, color: STAIR });
+  bx(boxes, -16, 1.5, -7.5, 2, 1.2, 2, C4);
+  bx(boxes, 11, 0, 2, 7, 1.5, 5, DOTEAL);
+  stairs(boxes, { axis: 'x', dir: -1, from: 22, fixed: 4, width: 2, count: 3, rise: 0.5, run: 1.4, color: STAIR });
+  bx(boxes, 12, 1.5, 2.5, 2, 1.2, 2, C2);
+  bx(boxes, -3, 0, -17, 8, 1.5, 5, DOCK);
+  stairs(boxes, { axis: 'z', dir: 1, from: -20, fixed: 4, width: 2, count: 3, rise: 0.5, run: 1.4, color: STAIR });
+  bx(boxes, -2, 1.5, -15, 2, 1.2, 2, C1);
+  bx(boxes, -8, 0, 12, 8, 1.5, 5, DOTEAL);
+  stairs(boxes, { axis: 'z', dir: -1, from: 20, fixed: -6, width: 2, count: 3, rise: 0.5, run: 1.4, color: STAIR });
+  bx(boxes, -7, 1.5, 13, 2, 1.2, 2, C3);
+  // Loading perch (NE, top 3): platform, legs, south stair.
+  bx(boxes, 9, 2.5, -22, 8, 0.5, 4.6, PERCH);
+  bx(boxes, 9.4, 0, -21.6, 0.4, 2.5, 0.4, PERCH);
+  bx(boxes, 16.2, 0, -21.6, 0.4, 2.5, 0.4, PERCH);
+  bx(boxes, 9.4, 0, -17.8, 0.4, 2.5, 0.4, PERCH);
+  bx(boxes, 16.2, 0, -17.8, 0.4, 2.5, 0.4, PERCH);
+  stairs(boxes, { axis: 'z', dir: -1, from: -12.4, fixed: 12, width: 2, count: 6, rise: 0.5, run: 0.9, color: STAIR });
+  bx(boxes, 10, 3, -19, 2, 1, 2, PGREEN);
+  // Container stacks lining the ring lanes.
+  bx(boxes, -28, 0, -14, 6, 2.4, 2.4, C1);
+  bx(boxes, -27.8, 2.4, -13.8, 5, 2.2, 2, C2);
+  bx(boxes, -28, 0, 10, 6, 2.4, 2.4, C3);
+  bx(boxes, -27.8, 2.4, 10.2, 5, 2.2, 2, C4);
+  bx(boxes, 26.5, 0, -12, 6, 2.4, 2.4, C5);
+  bx(boxes, 26.7, 2.4, -11.8, 5, 2.2, 2, C1);
+  bx(boxes, 26.5, 0, 14, 6, 2.4, 2.4, C2);
+  bx(boxes, -10, 0, -24, 2.4, 2.4, 6, C4);
+  bx(boxes, -9.8, 2.4, -23.8, 2, 2.2, 5, C5);
+  bx(boxes, 10, 0, 19.5, 2.4, 2.4, 6, C1);
+  bx(boxes, -24, 0, 22, 2.4, 1.8, 2.4, C3);
+  bx(boxes, 24, 0, -24, 2.4, 1.8, 2.4, C5);
+  bx(boxes, -4, 0, -4, 2.4, 1.6, 2.4, C2);
+  bx(boxes, 6, 0, 6, 2.4, 1.6, 2.4, C5);
+  // Low lane barriers at the crossroads corners.
+  bx(boxes, -12, 0, -12, 6, 1, 1, WALL);
+  bx(boxes, 12, 0, 12, 6, 1, 1, WALL);
+  bx(boxes, -12, 0, 8, 1, 1, 6, WALL);
+  bx(boxes, 14, 0, -8, 1, 1, 6, WALL);
+  bx(boxes, -11.85, 1, -12, 6, 0.15, 1, DOCK, SIGN);
+  bx(boxes, 12, 1.5, 6.85, 4, 0.9, 0.15, DOTEAL, SIGN);
+  bx(boxes, -20, 0, 20, 2.4, 1.8, 2.4, C2);
+  bx(boxes, 20, 0, 20, 2.4, 1.8, 2.4, C4);
+  bx(boxes, -20, 0, -24, 2.4, 1.8, 2.4, C5);
+  bx(boxes, 6, 0, -14, 2, 1.4, 2, C3);
+  bx(boxes, -14, 0, -20, 2, 1.4, 2, C1);
+  bx(boxes, -14, 0, 14, 2, 1.4, 2, C2);
+  bx(boxes, 16, 0, -20, 2, 1.4, 2, C3);
+  bx(boxes, 24, 0, 20, 2, 1.4, 2, C1);
+  // Corner lamps.
+  bx(boxes, -34, 0, -28, 0.25, 3, 0.25, POLE);
+  bx(boxes, -34.15, 3, -28.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 34, 0, -28, 0.25, 3, 0.25, POLE);
+  bx(boxes, 33.85, 3, -28.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 34, 0, 28, 0.25, 3, 0.25, POLE);
+  bx(boxes, 33.85, 3, 27.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -34, 0, 28, 0.25, 3, 0.25, POLE);
+  bx(boxes, -34.15, 3, 27.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-33, 0, -27],  // 0 NW
+    [0, 0, -27],  // 1 N
+    [33, 0, -27],  // 2 NE
+    [33, 0, 0],  // 3 E
+    [33, 0, 27],  // 4 SE
+    [0, 0, 27],  // 5 S
+    [-33, 0, 27],  // 6 SW
+    [-33, 0, 0],  // 7 W
+    [-22.8, 0, -5],  // 8 dock A foot
+    [-21.28, 0.5, -5],  // 9 dock A tread 1
+    [-18.48, 1.5, -5],  // 10 dock A tread 3
+    [-13, 1.5, -5],  // 11 dock A top
+    [24, 0, 5],  // 12 dock B foot
+    [21.32, 0.5, 5],  // 13 dock B tread 1
+    [18.52, 1.5, 5],  // 14 dock B tread 3
+    [14, 1.5, 5],  // 15 dock B top
+    [5, 0, -20.8],  // 16 dock C foot
+    [5, 0.5, -19.28],  // 17 dock C tread 1
+    [5, 1.5, -16.48],  // 18 dock C tread 3
+    [1, 1.5, -14],  // 19 dock C top
+    [-5, 0, 20.8],  // 20 dock D foot
+    [-5, 0.5, 19.32],  // 21 dock D tread 1
+    [-5, 1.5, 16.48],  // 22 dock D tread 3
+    [-4, 1.5, 14],  // 23 dock D top
+    [13, 0, -11.8],  // 24 perch foot
+    [13, 1, -13.73],  // 25 perch tread 2
+    [13, 2.5, -16.43],  // 26 perch tread 5
+    [13, 3, -17.33],  // 27 perch tread 6
+    [13, 3, -19],  // 28 perch top
+    [0, 0, 0],  // 29 centre crossroads
+    [0, 0, -10],  // 30 lane N
+    [2, 0, 10],  // 31 lane S
+    [-10, 0, 0],  // 32 lane W
+    [10, 0, 0],  // 33 lane E
+    [-30, 0, -12],  // 34 dock A approach
+  ];
+  const links = [
+    [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 0],
+    [8, 9], [9, 10], [10, 11],
+    [12, 13], [13, 14], [14, 15],
+    [16, 17], [17, 18], [18, 19],
+    [20, 21], [21, 22], [22, 23],
+    [24, 25], [25, 26], [26, 27], [27, 28],
+    [29, 30], [29, 31], [29, 32], [29, 33],
+    [30, 32], [31, 32], [33, 3], [34, 8], [7, 34], [0, 34],
+    [1, 16], [1, 24], [3, 12], [5, 20], [5, 31],
+  ];
+
+  return {
+    id: 'crossdock', name: 'CROSSDOCK',
+    spawns: spawns([[-33, 0, -27], [33, 0, -27], [33, 0, 27], [-33, 0, 27], [-33, 0, 0], [33, 0, 0], [-22.8, 0, -5], [-5, 0, 20.8]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// PINECREST: wooded hilltop terraces. A NW terrace (top 1.5) and SW terrace
+// (top 1) on the west edge with east-face stairs and step-downs to the west
+// lane, a summit block (top 3) north-centre with a south-face stair, two
+// cabins with roof stairs (SE cabin roof top 2.5), pine trees, fences and
+// rocks. Bounds: x in [-34,34], z in [-31,31].
+// ---------------------------------------------------------------------------
+function buildPinecrest() {
+  const boxes = [];
+  const GROUND = 0x6f7f4a, WALL = 0x46543a, TER = 0x8a9a58, TER2 = 0x7d8f52;
+  const SUMMIT = 0x9c8a6a, CABIN = 0x7a5a3e, CABIN2 = 0x8a6a48, STAIR = 0x5d7a52;
+  const TREE = 0x39543a, CANOPY = 0x4a6b3f, FENCE = 0x77583c, ROCK = 0x8a8d84;
+  const POLE = 0x39402e, LAMP = 0xffe08a, SIGN = 0xffa63e;
+
+  bx(boxes, -34, -1, -31, 68, 1, 62, GROUND);
+  perimeter(boxes, -34, 34, -31, 31, 5, WALL);
+  // West terraces + east-face stairs + face step-downs to the west lane.
+  bx(boxes, -33, 0, -30, 14, 1.5, 20, TER);
+  stairs(boxes, { axis: 'x', dir: -1, from: -16.3, fixed: -24, width: 2, count: 3, rise: 0.5, run: 0.9, color: STAIR });
+  stairs(boxes, { axis: 'z', dir: -1, from: -7, fixed: -25, width: 2, count: 3, rise: 0.5, run: 1.0, color: STAIR });
+  bx(boxes, -33, 0, 16, 14, 1, 14, TER2);
+  stairs(boxes, { axis: 'x', dir: -1, from: -16.8, fixed: 22, width: 2, count: 2, rise: 0.5, run: 1.2, color: STAIR });
+  stairs(boxes, { axis: 'z', dir: 1, from: 13, fixed: -25, width: 2, count: 2, rise: 0.5, run: 1.5, color: STAIR });
+  // Summit (top 3) + south-face stair.
+  bx(boxes, -2, 0, -14, 4, 3, 8, SUMMIT);
+  stairs(boxes, { axis: 'z', dir: -1, from: -0.6, fixed: -1, width: 2, count: 6, rise: 0.5, run: 0.9, color: STAIR });
+  bx(boxes, -1.6, 3, -12, 3.2, 0.6, 2, SUMMIT);
+  // Cabin A (on NW terrace east edge, roof top 2.5) + east-face roof stair.
+  bx(boxes, -19.7, 0, -28, 5, 2.5, 4, CABIN);
+  stairs(boxes, { axis: 'x', dir: -1, from: -11.6, fixed: -27.2, width: 1.6, count: 5, rise: 0.5, run: 0.7, color: STAIR });
+  bx(boxes, -19, 2.5, -23.85, 4, 1, 0.15, CABIN, SIGN);
+  // Cabin B (SE, roof top 2.5) + west-face roof stair.
+  bx(boxes, 17.8, 0, 18, 5, 2.5, 4, CABIN2);
+  stairs(boxes, { axis: 'x', dir: 1, from: 14.6, fixed: 19.2, width: 1.6, count: 5, rise: 0.5, run: 0.7, color: STAIR });
+  bx(boxes, 19, 1.2, 17.85, 3, 1, 0.15, CABIN2, SIGN);
+  // Pine trees (trunk + canopy) on open ground.
+  for (const [x, z] of [[-28, -6], [-24, 6], [-8, -24], [8, -20], [16, -8], [-8, 20], [8, 26], [20, -24], [24, 10], [-16, 26]]) {
+    bx(boxes, x, 0, z, 0.6, 2.2, 0.6, TREE);
+    bx(boxes, x - 0.9, 2.2, z - 0.9, 2.4, 1.8, 2.4, CANOPY);
+  }
+  // Fences and rocks.
+  bx(boxes, -14, 0, 28, 10, 1.1, 0.8, FENCE);
+  bx(boxes, 31.5, 0, -20, 0.8, 1.1, 12, FENCE);
+  bx(boxes, 6, 0, 6, 8, 1.1, 0.8, FENCE);
+  bx(boxes, -12, 0, -16, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, 14, 0, -14, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, -6, 0, 14, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, 22, 0, 26, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, -30, 0, 8, 1.8, 1.2, 1.8, ROCK);
+  bx(boxes, 4, 0, -26, 1.8, 1.2, 1.8, ROCK);
+  // Corner lamps.
+  bx(boxes, -32, 0, -29, 0.25, 3, 0.25, POLE);
+  bx(boxes, -32.15, 3, -29.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 32, 0, -29, 0.25, 3, 0.25, POLE);
+  bx(boxes, 31.85, 3, -29.15, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, 32, 0, 29, 0.25, 3, 0.25, POLE);
+  bx(boxes, 31.85, 3, 28.85, 0.55, 0.25, 0.55, POLE, LAMP);
+  bx(boxes, -32, 0, 29, 0.25, 3, 0.25, POLE);
+  bx(boxes, -32.15, 3, 28.85, 0.55, 0.25, 0.55, POLE, LAMP);
+
+  const nodes = [
+    [-30, 1.5, -28],  // 0 NW terrace
+    [0, 0, -28],  // 1 N
+    [30, 0, -28],  // 2 NE
+    [30, 0, 0],  // 3 E
+    [30, 0, 28],  // 4 SE
+    [0, 0, 28],  // 5 S
+    [-30, 1, 28],  // 6 SW terrace
+    [-30, 0, 3],  // 7 west lane
+    [-24, 1.5, -12],  // 8 NW terrace interior
+    [-18.53, 1.5, -23],  // 9 NW stair top
+    [-17.63, 1, -23],  // 10 NW stair mid
+    [-15.5, 0, -23],  // 11 NW stair foot
+    [-18.58, 1, 23],  // 12 SW stair top
+    [-17.38, 0.5, 23],  // 13 SW stair tread 1
+    [0, 0, 0.2],  // 14 summit foot
+    [0, 1, -1.93],  // 15 summit tread 2
+    [0, 2, -3.73],  // 16 summit tread 4
+    [0, 3, -5.53],  // 17 summit tread 6
+    [0, 3, -9],  // 18 summit top
+    [-11.2, 0, -26.4],  // 19 cabin A foot
+    [-13.33, 1.5, -26.4],  // 20 cabin A tread 3
+    [-14.73, 2.5, -26.4],  // 21 cabin A tread 5
+    [-17, 2.5, -26],  // 22 cabin A roof
+    [13.9, 0, 20.4],  // 23 cabin B foot
+    [16.37, 1.5, 20.4],  // 24 cabin B tread 3
+    [17.77, 2.5, 20.4],  // 25 cabin B tread 5
+    [20, 2.5, 20],  // 26 cabin B roof
+    [0, 0, 8],  // 27 centre
+    [-12, 0, 8],  // 28 centre W
+    [12, 0, 8],  // 29 centre E
+    [-12, 0, -14],  // 30 north interior
+    [-24, 1, 20],  // 31 SW terrace interior
+    [-24, 0.5, -7.48],  // 32 NW face tread 1
+    [-24, 0.5, 13.77],  // 33 SW face tread 1
+    [-24, 1.5, -9.48],  // 34 NW face tread 3
+    [-24, 1, 15.27],  // 35 SW face tread 2
+  ];
+  const links = [
+    [0, 8], [8, 9], [9, 10], [10, 11], [11, 1], [11, 30],
+    [8, 34], [34, 32], [32, 7], [7, 33], [33, 35], [35, 31], [31, 6], [31, 12], [12, 13], [13, 5],
+    [1, 2], [2, 3], [3, 4], [4, 5],
+    [14, 15], [15, 16], [16, 17], [17, 18], [27, 14],
+    [19, 20], [20, 21], [21, 22], [1, 19],
+    [23, 24], [24, 25], [25, 26], [29, 23],
+    [27, 28], [27, 29], [28, 7], [28, 30], [30, 27], [29, 3],
+  ];
+
+  return {
+    id: 'pinecrest', name: 'PINECREST',
+    spawns: spawns([[-30, 1.5, -28], [30, 0, -28], [30, 0, 28], [-30, 1, 28], [-30, 0, 3], [30, 0, 0], [0, 0, 0.2], [0, 0, 28]]),
+    waypoints: graph(nodes, links),
+    boxes,
+  };
+}
+
+export const MAPS = [buildNeonside(), buildDuneworks(), buildFoundry(), buildFrosthollow(), buildOverpass(), buildCanalworks(), buildBreakwater(), buildSkydeck(), buildRedmesa(), buildQuarry(), buildSolar(), buildGrain(), buildBastion(), buildTidemark(), buildHighfield(), buildAshenvale(), buildCrossdock(), buildPinecrest()];
 
 
 // ---------------------------------------------------------------------------
