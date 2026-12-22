@@ -16,8 +16,8 @@ const CSS = `
 .kl-root *{box-sizing:border-box}
 .kl-hidden{display:none!important}
 .kl-glass{background:rgba(10,14,22,.55);border:1px solid rgba(34,211,238,.28);border-radius:14px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 8px 32px rgba(0,0,0,.45)}
-.kl-lobby{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:auto;padding:22px;background:radial-gradient(900px 500px at 20% 0%,rgba(34,211,238,.18),transparent 60%),radial-gradient(900px 500px at 85% 100%,rgba(255,0,255,.16),transparent 60%),rgba(4,6,12,.55)}
-.kl-panel{width:min(1060px,96vw);padding:26px 28px 24px;text-align:center}
+.kl-lobby{position:absolute;inset:0;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:22px;background:radial-gradient(900px 500px at 20% 0%,rgba(34,211,238,.18),transparent 60%),radial-gradient(900px 500px at 85% 100%,rgba(255,0,255,.16),transparent 60%),rgba(4,6,12,.55)}
+.kl-panel{width:min(1060px,96vw);margin:auto 0;padding:26px 28px 24px;text-align:center}
 .kl-title{margin:0;font-size:58px;font-weight:900;letter-spacing:.14em;line-height:1;background:linear-gradient(92deg,#22d3ee 10%,#7dd3fc 45%,#f0f 95%);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 32px rgba(34,211,238,.25)}
 .kl-tag{margin:6px 0 18px;color:#9fc6d8;font-size:12px;letter-spacing:.34em;text-transform:uppercase}
 .kl-name-row{display:flex;justify-content:center;margin-bottom:16px}
