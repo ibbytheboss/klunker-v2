@@ -29,7 +29,7 @@ previous run.
 - **World** — 12 fresh maps (Neonside, DuneWorks, Foundry, Frosthollow,
   Overpass, Canalworks, Breakwater, Skydeck, Redmesa, Quarry, Solar, Grain), each validated spawn↔spawn reachable (64/64
   spawn pairs, connected waypoint graphs, stepped-stair climbs); glassy lobby/HUD with minimap, killfeed,
-  scoreboard; fully procedural WebAudio gun/melee/UI sound (no assets).
+  scoreboard; fully procedural WebAudio gun/melee/UI sound (no assets); 8 player loadout tints chosen in the lobby (server-sanitized palette index, carried on every snap/scoreboard row).
 - **Server** (`server/`) — authoritative Node/`ws` server, rooms by
   map+mode, 20 Hz tick, input-only clients (positions never trusted),
   server-resolved hitscan with lag rewind, bots to 8, cap 24/room,
@@ -41,7 +41,7 @@ previous run.
   wins then scoring freezes; bots retarget zones).
   Bench: `cd server && npm i && node bench.mjs`.
   Tests: `node auth-test.mjs`, `node team-test.mjs`, `node store-test.mjs`,
-  `node domination-test.mjs`, `node weapon-test.mjs`.
+  `node domination-test.mjs`, `node weapon-test.mjs`, `node tint-test.mjs`.
 - **Accounts** — optional `POST /register` + `POST /login` in the lobby
   (salted scrypt hashes only, deterministic HMAC session tokens that
   survive server restarts). Guests still play instantly with no
