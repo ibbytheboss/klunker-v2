@@ -152,7 +152,7 @@ export function createUI(root, onPlay, options = {}) {
   let selectedClass = 'rifleman', selectedMap = maps[0].id, mode = 'ffa', selectedTint = 0;
   try { const ti = Number((typeof localStorage !== 'undefined' ? localStorage.getItem('klunker.tint') : null)); if (Number.isInteger(ti) && ti >= 0 && ti < TINT_PALETTE.length) selectedTint = ti; } catch (_) {}
   let destroyed = false, hudVisible = false, sbVisible = false;
-  let lastPlayers = null, teamMode = null, lastCtf = null, lastCtfTeam = null, selfName = '', dmg = 0, lowAlpha = 0, maxHealth = 100;
+  let lastPlayers = null, teamMode = null, lastCtf = null, lastCtfTeam = null, lastInf = null, myInf = false, selfName = '', dmg = 0, lowAlpha = 0, maxHealth = 100;
   let lastT = Date.now(), annTimer = null, annKey = '', hmTimer = null, respawnVal = null;
 
   const lobby = document.createElement('div');
@@ -169,7 +169,8 @@ export function createUI(root, onPlay, options = {}) {
       <button type="button" class="kl-seg-btn" data-mode="teams" aria-pressed="false">TEAMS</button>
       <button type="button" class="kl-seg-btn" data-mode="domination" aria-pressed="false">DOMINATION</button>
       <button type="button" class="kl-seg-btn" data-mode="hardpoint" aria-pressed="false">HARDPOINT</button>
-      <button type="button" class="kl-seg-btn" data-mode="ctf" aria-pressed="false">CAPTURE THE FLAG</button></div>
+      <button type="button" class="kl-seg-btn" data-mode="ctf" aria-pressed="false">CAPTURE THE FLAG</button>
+      <button type="button" class="kl-seg-btn" data-mode="infected" aria-pressed="false">INFECTION</button></div>
     <div class="kl-sec">Settings</div><div class="kl-settings">
       <label class="kl-set">Sensitivity <span><output class="kl-sens-val">1.0</output></span><input type="range" class="kl-sens" min="0.1" max="5" step="0.1" value="1.0"></label>
       <label class="kl-set">FOV <span><output class="kl-fov-val">100</output></span><input type="range" class="kl-fov" min="60" max="120" step="1" value="100"></label>
@@ -308,7 +309,7 @@ export function createUI(root, onPlay, options = {}) {
     setTimeout(() => { if (line.parentNode) line.parentNode.removeChild(line); }, 4000);
   }
   function isTDM() {
-    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams' || teamMode === 'domination' || teamMode === 'hardpoint' || teamMode === 'hp' || teamMode === 'ctf' || teamMode === 'capture') return true;
+    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams' || teamMode === 'domination' || teamMode === 'hardpoint' || teamMode === 'hp' || teamMode === 'ctf' || teamMode === 'capture' || teamMode === 'infected' || teamMode === 'infection') return true;
     if (!lastPlayers) return false;
     const teams = new Set(lastPlayers.map((p) => normTeam(p && p.team)).filter((t) => t != null));
     return teams.size > 1;
@@ -375,7 +376,7 @@ export function createUI(root, onPlay, options = {}) {
     (mm.dots || []).forEach((d) => {
       const x = clamp(((d.x - minX) / rx) * W, 0, W), y = clamp(((d.z - minZ) / rz) * H, 0, H);
       const t = normTeam(d.team);
-      const col = d.self ? '#ffffff' : t === 0 ? '#22d3ee' : t === 1 ? '#f0f' : (d.tint != null ? tintHex(d.tint) : '#fbbf24'); // team modes keep team colour; FFA dots show the player's tint
+      const col = d.inf ? '#e879f9' : d.self ? '#ffffff' : t === 0 ? '#22d3ee' : t === 1 ? '#f0f' : (d.tint != null ? tintHex(d.tint) : '#fbbf24'); // infection: infected dots magenta (self white ring kept); team modes keep team colour; FFA dots show the player's tint
       if (d.self && d.yaw != null) {
         ctx.fillStyle = 'rgba(255,255,255,.22)';
         ctx.beginPath(); ctx.moveTo(x, y);
@@ -419,6 +420,17 @@ export function createUI(root, onPlay, options = {}) {
     domEl.classList.toggle('kl-hidden', false);
     domEl.classList.toggle('winner', !!ctf.winner);
   }
+  function renderInf(inf) {
+    if (!domEl) return;
+    if (!inf) { domEl.classList.add('kl-hidden'); domEl.innerHTML = ''; return; }
+    const sc = inf.scores || { survivors: inf.survivors ?? 0, infected: inf.infectedCount ?? 0 };
+    const mine = myInf || (Array.isArray(inf.infectedIds) && selfName && Array.isArray(lastPlayers) && lastPlayers.some((p) => p.isSelf && p.inf));
+    const state = inf.winner ? `WINNER ${esc(String(inf.winner).toUpperCase())}` : (mine ? 'YOU ARE INFECTED' : 'SURVIVE');
+    const rot = inf.winner ? '' : ` ${Math.ceil(Number(inf.roundEndsInSec) || 0)}s`;
+    domEl.innerHTML = `<b class="r">INFECTED ${Math.floor(Number(sc.infected) || 0)}</b><span>INFECTION ${esc(state)}${rot}</span><b class="b">SURVIVORS ${Math.floor(Number(sc.survivors) || 0)}</b>`;
+    domEl.classList.toggle('kl-hidden', false);
+    domEl.classList.toggle('winner', !!inf.winner);
+  }
   function renderHp(hp) {
     if (!domEl) return;
     if (!hp) { domEl.classList.add('kl-hidden'); domEl.innerHTML = ''; return; }
@@ -457,8 +469,12 @@ export function createUI(root, onPlay, options = {}) {
     if ('teamMode' in state) teamMode = state.teamMode;
     if ('selfName' in state) selfName = state.selfName || '';
     if ('players' in state && Array.isArray(state.players)) { lastPlayers = state.players; if (sbVisible) renderScoreboard(); }
+    if ('myInf' in state) myInf = !!state.myInf;
+    if ('inf' in state && state.inf) { lastInf = state.inf; renderInf(lastInf); }
+    else if ('inf' in state) { lastInf = null; }
     if ('ctf' in state && state.ctf) { lastCtf = state.ctf; if ('myTeam' in state) lastCtfTeam = state.myTeam || lastCtfTeam; else if (Array.isArray(state.players)) { const meRow = state.players.find((x) => x.isSelf); if (meRow) lastCtfTeam = normTeam(meRow.team) === 1 ? 'red' : normTeam(meRow.team) === 0 ? 'blue' : lastCtfTeam; } renderCtf(lastCtf); }
     else if ('hp' in state && state.hp) renderHp(state.hp);
+    else if (lastInf) renderInf(lastInf);
     else if ('dom' in state) renderDom(state.dom);
     else if ('hp' in state) renderHp(state.hp);
     else if ('ctf' in state) renderCtf(state.ctf);
