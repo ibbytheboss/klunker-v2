@@ -1,6 +1,6 @@
 {
   "name": "klunker-v2-server",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "type": "module",
   "description": "Klunker v2 authoritative game server (ws, 20Hz tick, lag-rewind hitscan, bots, teams mode, accounts)",
@@ -14,7 +14,8 @@
     "test:teams": "node team-test.mjs",
     "store-test": "node store-test.mjs",
     "domination-test": "node domination-test.mjs",
-    "weapon-test": "node weapon-test.mjs"
+    "weapon-test": "node weapon-test.mjs",
+    "tint-test": "node tint-test.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"
