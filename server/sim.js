@@ -46,6 +46,7 @@ export const CLASSES = {
   smg:      { name: 'Gunner',   hp: 90,  weapon: 'smg',     runSpeed: 7.8, sprintSpeed: 9.2, crouchSpeed: 3.3, jumpVel: 8.0, airCapSpeed: 3.0, groundAccel: 17, airAccel: 11, hardCap: 14.2, slideBoost: 2.0, slideFriction: 0.8, slideMinSpeed: 7.5 },
   breacher: { name: 'Breacher', hp: 140, weapon: 'shotgun', runSpeed: 6.6, sprintSpeed: 7.8, crouchSpeed: 2.8, jumpVel: 7.1, airCapSpeed: 2.6, groundAccel: 11, airAccel: 9,  hardCap: 12.0, slideBoost: 1.2, slideFriction: 1.1, slideMinSpeed: 6.4 },
   support:  { name: 'Support',  hp: 110, weapon: 'lmg',     runSpeed: 6.7, sprintSpeed: 7.9, crouchSpeed: 2.8, jumpVel: 7.3, airCapSpeed: 2.6, groundAccel: 12, airAccel: 9,  hardCap: 12.2, slideBoost: 1.3, slideFriction: 1.0, slideMinSpeed: 6.5 },
+  duelist:  { name: 'Duelist',  hp: 95,  weapon: 'pistol',  runSpeed: 7.6, sprintSpeed: 9.0, crouchSpeed: 3.4, jumpVel: 8.1, airCapSpeed: 3.0, groundAccel: 16, airAccel: 11, hardCap: 14.0, slideBoost: 1.9, slideFriction: 0.85, slideMinSpeed: 7.4 },
 };
 
 // Spread/recoil in DEGREES; times in ms fields follow the *Ms naming, sim `now` is seconds.
@@ -94,6 +95,15 @@ export const WEAPONS = {
     recoilPerShotDeg: 0.9, recoilCapDeg: 4.5, recoilTauSec: 0.16,
     adsFovDeg: 50, adsSensFactor: 0.61, adsSpreadMult: 0.70, moveSpreadMult: 2.0,
     sightTimeMs: 140, swapMs: 450,
+  },
+  pistol: {
+    id: 'pistol', name: 'Sidearm Pistol', damage: 26, pellets: 1, rpm: 420, mode: 'semi',
+    magSize: 12, reserveAmmo: 96, reloadMs: 1600,
+    falloffStart: 8, falloffEnd: 28, falloffMinMult: 0.55, maxRange: 110,
+    spreadBaseDeg: 0.8, spreadMaxDeg: 2.4, bloomPerShotDeg: 0.18, spreadRecoveryDegPerSec: 2.4,
+    recoilPerShotDeg: 1.1, recoilCapDeg: 3.3, recoilTauSec: 0.16,
+    adsFovDeg: 58, adsSensFactor: 0.68, adsSpreadMult: 0.7, moveSpreadMult: 1.6,
+    sightTimeMs: 90, swapMs: 220,
   },
 };
 
