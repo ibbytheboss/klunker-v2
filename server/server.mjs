@@ -11,6 +11,11 @@
 //   server -> client  {t:'welcome', id, map, ...}
 //   server -> client  {t:'snap', tick, players:[...]}        (20 Hz)
 //   server -> client  {t:'event', kind:'kill'|'hit'|'spawn', ...}
+// Accounts (additive; the guest contract above is unchanged):
+//   POST /register|/login {name,password} -> {ok,name,token,career}
+//   Clients store the token in localStorage ('klunker.token') and send it
+//   as join {token}. A REGISTERED callsign joins only with a valid token;
+//   guests (unregistered names) still join instantly with no account.
 // Extra tolerated fields: input.tick / input.clientTick (client render tick
 // for lag rewind), {t:'ping', at} -> {t:'pong', at}. Any x/y/z/vx fields a
 // client sends are IGNORED — clients send intent only, never positions.
@@ -35,6 +40,7 @@
 // ============================================================================
 
 import http from 'node:http';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,7 +48,7 @@ import { WebSocketServer } from 'ws';
 import { createPlayer, stepPlayer, WEAPONS as SIM_WEAPONS, tryShoot } from './sim.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.0.0';
+const VERSION = process.env.KLUNKER_VERSION || 'klunker-v2-server/1.1.0';
 const PORT = intEnv('PORT', 8780);
 const HOST = process.env.HOST || '0.0.0.0';
 const TICK_HZ = 20;
@@ -71,6 +77,113 @@ function sanitizeName(v) {
   const s = String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, 24);
   return s || 'Player';
 }
+function normalizeKey(name) {
+  return String(name ?? '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 24);
+}
+
+// ------------------------------------------------------------ accounts --
+// Durable JSON store: { careers, accounts } keyed by normalized callsign
+// (trimmed, lowercased, whitespace-collapsed, max 24 chars; display casing
+// is kept in accounts[key].name). Passwords exist only as salted scrypt
+// hashes. Session tokens are a deterministic HMAC of the normalized name
+// keyed by the account's salt+hash material, so they validate after a
+// server restart/redeploy with no extra env secret; a token changes only
+// if the stored salt/hash changes.
+const DB_PATH = process.env.KLUNKER_DB_PATH ? path.resolve(process.env.KLUNKER_DB_PATH) : path.join(HERE, 'career.json');
+const accounts = {}; // normalized name -> { salt, hash, name (display), createdAt }
+const careers = {};  // normalized name -> { kills, deaths, matches, wins }
+let durableLoaded = false; // true only after the initial load succeeded
+let durable = false;       // true once durable storage is loaded & writable
+let saveTimer = null;
+const SCRYPT_KEYLEN = 64;
+
+function emptyCareer() { return { kills: 0, deaths: 0, matches: 0, wins: 0 }; }
+function saneCount(v) { const n = Math.round(num(v, 0)); return Number.isFinite(n) && n > 0 ? n : 0; }
+function saneCareer(c) {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return emptyCareer();
+  return { kills: saneCount(c.kills), deaths: saneCount(c.deaths), matches: saneCount(c.matches), wins: saneCount(c.wins) };
+}
+function ensureCareer(key) { if (!careers[key]) careers[key] = emptyCareer(); return careers[key]; }
+function creditCareer(key, field) {
+  if (!key) return;
+  const c = ensureCareer(key);
+  c[field] = saneCount(c[field]) + 1;
+  scheduleSave();
+}
+function hashPassword(password, salt) { return crypto.scryptSync(String(password), salt, SCRYPT_KEYLEN); }
+function tokenFor(key, acct) {
+  return crypto.createHmac('sha256', `${acct.salt}:${acct.hash}`).update(key).digest('hex');
+}
+function validToken(key, acct, token) {
+  if (!acct || typeof token !== 'string' || !token) return false;
+  const expected = Buffer.from(tokenFor(key, acct));
+  const given = Buffer.from(token);
+  return given.length === expected.length && crypto.timingSafeEqual(given, expected);
+}
+function verifyPassword(acct, password) {
+  try {
+    const got = hashPassword(password, acct.salt);
+    const stored = Buffer.from(String(acct.hash), 'hex');
+    return got.length === stored.length && crypto.timingSafeEqual(got, stored);
+  } catch { return false; }
+}
+function applyLoadedStore(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('store root is not an object');
+  const hasStore = 'careers' in raw || 'accounts' in raw;
+  const rawCareers = hasStore ? (raw.careers || {}) : raw; // legacy flat career-only file
+  const rawAccounts = hasStore ? (raw.accounts || {}) : {};
+  if (!rawCareers || typeof rawCareers !== 'object' || Array.isArray(rawCareers)) throw new Error('store.careers is not an object');
+  if (!rawAccounts || typeof rawAccounts !== 'object' || Array.isArray(rawAccounts)) throw new Error('store.accounts is not an object');
+  for (const [k, v] of Object.entries(rawCareers)) { const key = normalizeKey(k); if (key) careers[key] = saneCareer(v); }
+  for (const [k, v] of Object.entries(rawAccounts)) {
+    const key = normalizeKey(k);
+    if (key && v && typeof v.salt === 'string' && v.salt && typeof v.hash === 'string' && v.hash) {
+      accounts[key] = { salt: v.salt, hash: v.hash, name: sanitizeName(v.name || k), createdAt: saneCount(v.createdAt) };
+    }
+  }
+}
+async function loadStore() {
+  try {
+    const text = await fs.promises.readFile(DB_PATH, 'utf8');
+    applyLoadedStore(JSON.parse(text));
+    console.log(`[klunker] durable store loaded from ${DB_PATH} (${Object.keys(accounts).length} account(s), ${Object.keys(careers).length} career(s))`);
+  } catch (e) {
+    if (e && e.code === 'ENOENT') {
+      console.log(`[klunker] no durable store at ${DB_PATH} - starting empty (first save creates it)`);
+    } else {
+      console.error(`[klunker] FAILED to load durable store ${DB_PATH}: ${e.message} - durableLoaded=false, writes blocked, existing file left untouched`);
+      return false;
+    }
+  }
+  durableLoaded = true;
+  durable = true;
+  return true;
+}
+let storeLoadPromise = null;
+function ensureStoreLoaded() { if (!storeLoadPromise) storeLoadPromise = loadStore(); return storeLoadPromise; }
+function writeStoreNow() {
+  if (!durableLoaded) return false; // never overwrite durable state before a successful load
+  try {
+    fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+    const tmp = `${DB_PATH}.tmp-${process.pid}`;
+    fs.writeFileSync(tmp, JSON.stringify({ careers, accounts }, null, 2) + '\n');
+    fs.renameSync(tmp, DB_PATH);
+    return true;
+  } catch (e) {
+    console.error(`[klunker] durable save failed (${DB_PATH}):`, e?.message || e);
+    return false;
+  }
+}
+function flushStore() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+  return writeStoreNow();
+}
+function scheduleSave() {
+  if (!durableLoaded || saveTimer) return;
+  saveTimer = setTimeout(() => { saveTimer = null; writeStoreNow(); }, 250);
+  saveTimer.unref?.();
+}
+
 
 // ---------------------------------------------------------------- sim shim --
 // The shipped sim.js uses (spawn, cls) creation, nested pos/vel state,
@@ -348,12 +461,13 @@ function resetPlayerState(rec, spawn) {
   rec.kills = 0; rec.deaths = 0; rec.hits = 0;
 }
 
-function createRec(room, { name, cls, ws, isBot }) {
+function createRec(room, { name, cls, ws, isBot, authKey = null }) {
   const id = nextId++;
   const spawn = pickSpawn(room);
   const rec = {
     id, name: sanitizeName(name), cls: sanitizeWord(cls, 'assault'),
     isBot: !!isBot, ws: ws || null, room,
+    authKey: authKey || null, // normalized account key when signed in, else null (guest/bot)
     state: null,
     input: null, lastInputAt: Date.now(), lastInputSeq: -1,
     alive: true, respawnAtTick: 0,
@@ -563,6 +677,8 @@ function resolveShot(room, shooter, input) {
         victim.alive = false;
         victim.deaths += 1;
         shooter.kills += 1;
+        creditCareer(shooter.authKey, 'kills');
+        creditCareer(victim.authKey, 'deaths');
         victim.respawnAtTick = room.tick + RESPAWN_TICKS;
         broadcastEvent(room, {
           kind: 'kill', killer: shooter.id, killerName: shooter.name,
@@ -629,6 +745,8 @@ function resolveShot(room, shooter, input) {
       victim.alive = false;
       victim.deaths += 1;
       shooter.kills += 1;
+      creditCareer(shooter.authKey, 'kills');
+      creditCareer(victim.authKey, 'deaths');
       victim.respawnAtTick = room.tick + RESPAWN_TICKS;
       broadcastEvent(room, {
         kind: 'kill', killer: shooter.id, killerName: shooter.name,
@@ -745,12 +863,68 @@ function resolveStatic(urlPath) {
 
 function totalPlayers() { let n = 0; for (const r of rooms.values()) n += r.players.size; return n; }
 
+function sendJson(res, status, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
+    'access-control-allow-origin': '*',
+  });
+  res.end(body);
+}
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > 16384) { reject(Object.assign(new Error('body_too_large'), { status: 413 })); req.destroy(); return; }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(Object.assign(new Error('invalid_json'), { status: 400 })); }
+    });
+    req.on('error', reject);
+  });
+}
+function handleAuthBody(res, pathname, body) {
+  const key = normalizeKey(body?.name);
+  const password = body?.password;
+  if (!key || typeof password !== 'string' || password.length < 4 || password.length > 128) {
+    return sendJson(res, 400, { ok: false, error: 'invalid_input', message: 'name required (1-24 chars after trim); password must be a string of 4-128 chars' });
+  }
+  if (pathname === '/register') {
+    if (accounts[key]) return sendJson(res, 409, { ok: false, error: 'name_taken' });
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = hashPassword(password, salt).toString('hex');
+    accounts[key] = { salt, hash, name: sanitizeName(body.name), createdAt: Date.now() };
+    const career = ensureCareer(key);
+    scheduleSave();
+    return sendJson(res, 200, { ok: true, name: accounts[key].name, token: tokenFor(key, accounts[key]), career: { ...career } });
+  }
+  const acct = accounts[key];
+  if (!acct || !verifyPassword(acct, password)) return sendJson(res, 401, { ok: false, error: 'invalid_credentials' });
+  return sendJson(res, 200, { ok: true, name: acct.name, token: tokenFor(key, acct), career: { ...ensureCareer(key) } });
+}
+
 const httpServer = http.createServer((req, res) => {
   const url = req.url || '/';
   if (url === '/health' || url.startsWith('/health?')) {
-    const body = JSON.stringify({ ok: true, service: VERSION, version: VERSION, rooms: rooms.size, players: totalPlayers(), tickHz: TICK_HZ, uptimeMs: Math.round(process.uptime() * 1000), node: process.version });
-    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+    const body = JSON.stringify({ ok: true, service: VERSION, version: VERSION, rooms: rooms.size, players: totalPlayers(), tickHz: TICK_HZ, durable, durableLoaded, uptimeMs: Math.round(process.uptime() * 1000), node: process.version });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
     return res.end(body);
+  }
+  const pathname = url.split('?')[0];
+  if (pathname === '/register' || pathname === '/login') {
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' });
+      return res.end();
+    }
+    if (req.method !== 'POST') { sendJson(res, 405, { ok: false, error: 'method_not_allowed' }); return; }
+    readJsonBody(req)
+      .then((body) => handleAuthBody(res, pathname, body))
+      .catch((e) => sendJson(res, e.status || 400, { ok: false, error: e.message === 'body_too_large' ? 'body_too_large' : 'invalid_json' }));
+    return;
   }
   if (url === '/' || url.startsWith('/?')) {
     // Fallback topology: if a client build sits beside us, serve it at the
@@ -796,6 +970,17 @@ wss.on('connection', (ws) => {
     if (msg.t === 'join') {
       const existing = clientRecs.get(ws);
       if (existing) { send(existing, { t: 'error', error: 'already_joined' }); return; }
+      // Account gate: a REGISTERED callsign may only join with its valid
+      // token (never joined, no welcome, on refusal). Guests (unregistered
+      // names) join instantly exactly as before.
+      const authKeyName = normalizeKey(msg.name);
+      const acct = authKeyName ? accounts[authKeyName] : null;
+      let authKey = null;
+      if (acct) {
+        if (typeof msg.token !== 'string' || !msg.token) { safeSend(ws, { t: 'error', error: 'auth_required' }); return; }
+        if (!validToken(authKeyName, acct, msg.token)) { safeSend(ws, { t: 'error', error: 'auth_invalid' }); return; }
+        authKey = authKeyName;
+      }
       const mapId = sanitizeWord(msg.map, 'depot');
       const modeId = sanitizeWord(msg.mode, 'ffa');
       const room = getOrCreateRoom(mapId, modeId);
@@ -803,7 +988,14 @@ wss.on('connection', (ws) => {
         safeSend(ws, { t: 'error', error: 'room_full', map: mapId, mode: modeId, cap: ROOM_CAP });
         return;
       }
-      const rec = createRec(room, { name: msg.name, cls: msg.cls || msg.class || 'assault', ws, isBot: false });
+      const rec = createRec(room, { name: msg.name, cls: msg.cls || msg.class || 'assault', ws, isBot: false, authKey });
+      let career = null;
+      if (authKey) {
+        career = ensureCareer(authKey);
+        career.matches = saneCount(career.matches) + 1;
+        scheduleSave();
+        career = { ...career };
+      }
       // Honour a spawn yaw hint from the sim spawn; drop any client position.
       clientRecs.set(ws, rec);
       ensureBots(room);
@@ -813,6 +1005,8 @@ wss.on('connection', (ws) => {
         tickHz: TICK_HZ, tick: room.tick, cap: ROOM_CAP,
         spawn: { x: q2(st.x), y: q2(st.y), z: q2(st.z), yaw: q3(st.yaw) },
         weapon: weaponOf(st).id, hp: Math.round(st.hp), maxHp: Math.round(num(st.maxHp, 100)),
+        auth: authKey ? { signedIn: true, name: acct.name } : { signedIn: false },
+        career,
         players: [...room.players.values()].map(snapshotPlayer),
         scoreboard: roomScoreboard(room),
         mapDef: { id: room.mapDef.id, name: room.mapDef.name || room.map, spawns: room.mapDef.spawns || [], waypoints: room.mapDef.waypoints || [], boxes: room.mapDef.boxes || [] },
@@ -861,17 +1055,21 @@ heartbeatTimer.unref?.();
 
 // ------------------------------------------------------------------ boot --
 export function startServer(port = PORT, host = HOST) {
-  return new Promise((resolve, reject) => {
-    httpServer.once('error', reject);
-    httpServer.listen(port, host, () => {
-      console.log(`[klunker] ${VERSION} listening on ws://${host}:${port} (tick ${TICK_HZ}Hz, cap ${ROOM_CAP}/room, bots fill to ${BOT_TARGET})`);
-      resolve({ port, host, server: httpServer, wss });
+  return (async () => {
+    await ensureStoreLoaded(); // durable load BEFORE listening; writes stay blocked if it failed
+    return new Promise((resolve, reject) => {
+      httpServer.once('error', reject);
+      httpServer.listen(port, host, () => {
+        console.log(`[klunker] ${VERSION} listening on ws://${host}:${port} (tick ${TICK_HZ}Hz, cap ${ROOM_CAP}/room, bots fill to ${BOT_TARGET}, durable ${DB_PATH} loaded=${durableLoaded})`);
+        resolve({ port, host, server: httpServer, wss });
+      });
     });
-  });
+  })();
 }
 
 async function shutdown(signal) {
   console.log(`[klunker] ${signal} received — shutting down gracefully`);
+  flushStore(); // persist debounced state before exit (no-op unless the initial load succeeded)
   if (tickTimer) clearInterval(tickTimer);
   clearInterval(heartbeatTimer);
   for (const room of rooms.values()) {
@@ -896,4 +1094,4 @@ if (isMain) {
   startServer(PORT, HOST).catch((e) => { console.error('[klunker] failed to start:', e); process.exit(1); });
 }
 
-export { rooms, MAPS, wss, httpServer, startTickLoop, sanitizeInput };
+export { rooms, MAPS, wss, httpServer, startTickLoop, sanitizeInput, flushStore };
