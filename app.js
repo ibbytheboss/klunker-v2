@@ -9,7 +9,7 @@ import { createAudio } from './audio.js';
 import { createPlayer, respawnPlayer, stepPlayer, tryShoot, applyHitEvents, eyePos, getAimDir, raycastWorld, sensFactor, WEAPONS as SIM_WEAPONS } from './sim.js';
 import { createBot, botTick } from './bots.js';
 
-const UI2SIM = { rifleman:'assault', sniper:'scout', smgrunner:'smg', breacher:'breacher', sidearm:'duelist', support:'support', warden:'warden' };
+const UI2SIM = { rifleman:'assault', sniper:'scout', smgrunner:'smg', breacher:'breacher', sidearm:'duelist', support:'support', warden:'warden', lancer:'lancer', railgun:'lancer' };
 const BOT_NAMES = ['Vex','Nova','Onyx','Rogue','Hex','Sable','Quill','Drift','Koda','Rune','Ash','Pulse'];
 const BOT_COLORS = [0xe05545,0x3f8fe0,0x51b06a,0xe0a93f,0x9a6ae0,0x3fc9b8,0xd96aa8,0x7d8aa0];
 // Canonical tint palette (index 0 = default look). Keep this array IDENTICAL in ui.js, app.js and server/server.mjs — server/tint-test.mjs proves the three copies match. Clients send only an index here, never raw RGB.
@@ -105,8 +105,8 @@ function startOffline(cfg,note){
   me=createPlayer(map.spawns[0],simCls,{id:'me',name:cfg.playerName||'Player'});
   players.push(me);
   const spots=map.spawns.slice().sort(()=>0.5-Math.random());
-  for(let i=0;i<7;i++){
-    const cls=['assault','scout','smg','breacher','support','duelist','warden'][i%7];
+  for(let i=0;i<8;i++){
+    const cls=['assault','scout','smg','breacher','support','duelist','warden','lancer'][i%8];
     const sp=spots[(i+1)%spots.length]||map.spawns[i%map.spawns.length];
     const bot=createBot({id:'b'+i,name:BOT_NAMES[i%12],cls,spawn:sp,waypoints:map.waypoints,difficulty:i%3?'normal':'easy',seed:1234+i*77});
     bot.color=BOT_COLORS[i%8]; bot.tint=i%TINT_PALETTE.length; bot.player.tint=bot.tint; // offline bots: deterministic round-robin tints
