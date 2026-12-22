@@ -1,90 +1,67 @@
-# Klunker v2 v1.15 MAPS EXPANSION VI — builder handoff (iter slice, do not ship as-is)
+# Klunker v2 — v1.16 MAPS EXPANSION VII handoff (builder slice, parent merges)
 
-Scope: built only in `/home/user/files/klunker-v2-iter-v115/`. No repo edit, no push, no deploy.
-VERSION left at 1.14.0 in `server/server.mjs` and `server/package.json` (parent bumps to 1.15.0 at integration).
-This README replaces the staged v1.14 builder handoff entirely. Parent replaces the repo README at integration.
+Parent brief: add exactly 3 maps after the shipped 21, in order **canyonworks, lockyard, windspire** (id `windspire`, display name `WINDSPIRE` per parent correction 2026-12-22). Work only in this iter folder; no repo edit, push or deploy. VERSION stays **1.15.0** here; parent bumps to 1.16.0 at integration.
 
-Staging note: the iter folder and Node were missing in this sandbox. Rebuilt from sha256-verified live main
-(`ibbytheboss/klunker-v2` main tarball) and Node v22.14.0 installed to `/tmp/nodebin` (`PATH=/tmp/nodebin/bin:$PATH`).
-Every staged file was hashed inside iter before editing. Two brief-hash disclosures below.
-
-## Frozen deliverables
+## MUST-MERGE (frozen bytes; post-merge hashes = these hashes)
 
 | file | bytes | sha256 |
 |---|---:|---|
-| `maps.js` | 121975 | `78b1be8735404b607369b0524c43b3b2a15169b10e6d9e0c5548ec8e5e48cd21` |
-| `server/maps.json` | 162213 | `db3648f8c6f2d0161a99160ea95d0b738ae4cef7dfc11fdcf09fe2ab89dd2641` |
+| maps.js | 139929 | 0009adc76db79ddd0ea2802895d3d72b5fd47945c48eb7721529dd7c955ef81b |
+| server/maps.json | 185032 | 50f4325bdc2221e7d42b2c5f19be0549514eb779179082a87c90bf632955cb9e |
+| README.md | (this file) | recompute at freeze; parent replaces repo README with it |
 
-Maps files carry no version strings, so expected post-merge hashes equal the frozen hashes above.
+Merge order: `server/maps.json` before/with `maps.js`, then README. Maps files carry no version strings, so post-merge hashes equal the frozen hashes above. Parent bump at integration: VERSION in `server/server.mjs`, `server/package.json`, `server/store-test.mjs`, `server/burst-test.mjs` D11, `server/railgun-test.mjs` D10 → **1.16.0**.
 
-## New maps (appended after the shipped 18, in this order)
+## The three maps
 
-1. **emberyard (EMBERYARD)** — smelter yard: NW furnace block (top 6) with a 12-tread south stair and roof stack, twin raised crucible platforms (top 2) west/east of centre with square-on stairs, a walled N-S slag channel and an E-W slag channel in the south, deco furnace stacks SE/SW/NE, ingot cover. Bounds x [-35,35], z [-30,30].
-2. **harborline (HARBORLINE)** — quay and warehouses: full-width water lane across the north third with twin bridges and foam edge strips, raised quay deck strip, four crane pillars with arms over the water, warehouses SW (top 4) and SE (top 4) with square-on stairs, container stacks. Bounds x [-35,35], z [-29,29].
-3. **sequoia (SEQUOIA)** — giant-trunk grove: NW terrace (top 1.5), SE terrace (top 2), low E terrace (top 1), NE canopy platform (top 3) and SW canopy platform (top 2) on trunk legs with stairs, seven giant trunks with canopies, fallen logs, rocks/ferns. Bounds x [-32,32], z [-33,33].
+| map | boxes | waypoints | links | spawns | character |
+|---|---:|---:|---:|---:|---|
+| canyonworks | 83 | 40 | 40 | 8 | Desert canyon gully: west mesa (top 2) + east mesa (top 3) with square-on stairs, north plateau (top 1), mid-canyon bridge deck (top 2.5) with 5-tread stairs both ends and rock piers, rockfall slabs/boulders. Bounds x[-36,36] z[-31,31]. |
+| lockyard | 91 | 40 | 42 | 8 | Canal lock yard: central canal strip with side walls + towpaths, two deck bridges (top 1) with square-on 2-tread end stairs, raised W/E lock chambers (top 2, water inset) with perpendicular stairs, N/S sluice gate frames, two gatehouses (top 3) with stairs, barrels. Bounds x[-35,35] z[-29,29]. |
+| windspire | 73 | 39 | 39 | 8 | Hilltop wind spires: NW terrace (top 1.5) + SE terrace (top 2) with perpendicular stairs, central stone spire platform (top 3) with 6-tread square-on stairs + same-top slab, NE tower deck (top 4) with 8-tread stairs meeting its south edge, stone walls, hay bales, rocks. Bounds x[-33,33] z[-30,30]. |
 
-Pattern followed exactly from shipped builders (ashenvale/crossdock/pinecrest): helpers `bx/perimeter/stairs/graph/spawns`, min-corner boxes `{x,y,z,w,h,d,color,emissive?}`, spawns `{x,y,z,yaw}` via `spawns()` (`yaw = atan2(-x,-z)` toward centre), waypoints `{x,y,z,links}` via `graph(nodes, links)`, per-tread stair nodes on flight centrelines, square-on landings at stair tops.
+Order in MAPS (and maps.json) is exactly the shipped 21 followed by canyonworks, lockyard, windspire. Spawn yaw uses the shipped `spawns()` helper (`yaw=atan2(-x,-z)` toward centre); boxes are min-corner `{x,y,z,w,h,d,color,emissive?}`; waypoints use `graph(nodes,links)` with an explicit symmetric edge list, tread-centre nodes generated from flight metadata.
 
-Per-map stats:
+## Preservation proofs (recomputed by builder; reviewer should recompute)
 
-| map | boxes | waypoints | links | spawns | spawn pairs |
-|---|---:|---:|---:|---:|---:|
-| emberyard | 71 | 40 | 47 | 8 | 64/64 |
-| harborline | 71 | 39 | 44 | 8 | 64/64 |
-| sequoia | 80 | 40 | 41 | 8 | 64/64 |
+- **Staged verify before editing:** iter folder was missing in sandbox; rebuilt from sha256-verified live `ibbytheboss/klunker-v2` main tarball. All 16 staged files matched the brief's hashes/sizes exactly (maps.js 121975B 78b1be87…, maps.json 162213B db3648f8…, server.mjs 112405B 4137f959…, package.json 945B b31a9abe… version 1.15.0, app.js 31745B 45df571d…, ui.js 43681B b2570e7a…, sim.js/bots.js pairs, kgl.js 52227B 3d8697fe…, audio.js, index.html, railgun/gun/infected/store/burst tests). Node v22.14.0 installed to /tmp/nodebin.
+- **maps.js:** only line 1 header (`twenty-one…18 shipped + 3 expansion VI` → `twenty-four…21 shipped + 3 expansion VII`), the MAPS export line (appended the 3 builders), and 3 inserted builders before the export changed. Shipped builders, helpers `bx/perimeter/stairs/graph/spawns` and the validator are byte-identical. **Reconstruction proof:** removing the inserted block (starting at the blank line before `buildCanyonworks`) and restoring header/export reproduces the 121975B baseline byte-exactly (builder-verified `recon==baseline True`).
+- **server/maps.json:** textual append only. New file = baseline[:-3] (strip `]}` + newline) + `,` + inner of `JSON.stringify(newMaps)` (outer brackets stripped) + `]}` + newline. Shipped prefix byte-identical (`new[:len(baseline)-3]==baseline[:-3]`); whole file equals `{"maps":<JSON.stringify(MAPS)>}\n` exactly (builder-verified).
+- **Deep-equal:** first 21 maps deep-equal baseline in both files; all 24 deep-equal between maps.js MAPS and server/maps.json (builder-verified via JSON.stringify equality per map).
+- **Unchanged-verified (byte-identical to staged):** app.js, ui.js, sim.js, server/sim.js, bots.js, server/bots.js, kgl.js, audio.js, index.html, server/server.mjs (VERSION still `klunker-v2-server/1.15.0`), server/package.json (version 1.15.0), and every existing test (railgun, gun, infected, burst, ctf, hardpoint, progression, tint, weapon, domination, team, store, auth). No node_modules/package-lock in iter (tests ran in /tmp scratch).
 
-## Preservation proofs (recomputed on frozen bytes)
+## Box-overlap & palette audit (against pristine 21-map baseline, disjoint sets)
 
-- `maps.js` diff vs v1.14 baseline (105388B): 2 hunks only — line 1 header and the `MAPS` export line, plus inserted builders before the export. Helpers, all 18 shipped builders and the validator are byte-identical.
-- Reconstruction proof: removing the inserted block (from its `// ----` separator through the blank line before `export const MAPS`) and restoring baseline header + export reproduces the 105388B baseline byte-exactly (`8772f82de28b56643b56833035697c1d57f5bf5adaa843f3bf2cbb3b55f4f687`).
-- First 18 entries deep-equal baseline in both `maps.js` MAPS and `server/maps.json`, same order: neonside, duneworks, foundry, frosthollow, overpass, canalworks, breakwater, skydeck, redmesa, quarry, solar, grain, bastion, tidemark, highfield, ashenvale, crossdock, pinecrest.
-- All 21 maps deep-equal between `maps.js` MAPS and `server/maps.json`.
-- `server/maps.json` textual append: `new[:len(baseline)-3] == baseline[:-3]` (baseline 141127B → new 162213B), built as `baseline[:-3]` + `,` + inner JSON of only the 3 new maps (outer brackets stripped) + `]}` + newline. Whole file equals `{"maps":<JSON.stringify(MAPS)>}\n` exactly (verified in Node).
-- JavaScript geometry equals the audited generator geometry exactly (max numeric diff 0 on all three maps).
+Tuple = `(x,y,z,w,h,d,color,emissive?)`.
 
-## Box-overlap and palette audits (canonical fields x,y,z,w,h,d,color,emissive)
+- **Full-tuple overlap new-vs-prior: 0. New-vs-new: 0.**
+- **Geometry-only (same geometry, different color/emissive) new-vs-prior: 5**, all lockyard ground/perimeter shared with harborline (same 70x58 bounds): `[-35,-1,-29,70,1,58]`, `[-35,0,-29,70,5,1]`, `[-35,0,28,70,5,1]`, `[-35,0,-29,1,5,58]`, `[34,0,-29,1,5,58]` — lockyard colors 0x5f7263/0x3d4a42 vs harborline's. Canyonworks 0, windspire 0. **New-vs-new geometry-only: 0.**
+- **Palette sharing with prior (293 prior colours): canyonworks 0/15, lockyard 0/17, windspire 0/16** (fresh values; windspire DECK/ROCK/LAMP adjusted to 0xa67c52/0x909684/0xffdc8a to reach 0).
 
-- Full box-tuple overlap: **0 new-vs-prior (all 18) and 0 new-vs-new** for every new map.
-- Geometry-only coincidences (same x,y,z,w,h,d, different color/emissive): **0** new-vs-prior, **0** new-vs-new, **0** within-map. (An early emberyard draft shared bastion corner-lamp geometry; lamps were shifted to (±33.5,±28.5) before freezing.)
-- Palette sharing with prior maps: **0 shared colours and 0 shared emissives per new map** (fresh values, checked against the full prior 218-colour / 32-emissive sets). New-vs-new palette sharing also 0/0 for every pair. Palette sizes: emberyard 12 colours + 2 emissives, harborline 12 + 3, sequoia 12 + 2.
+## Validation & audits (builder runs on frozen bytes)
 
-## Validation and audits (fix geometry, never weakened checks)
+- `node --check maps.js` OK. `validateMaps` **24/24, 64/64 spawn pairs every map**, no errors/warnings. Per-map: canyonworks 83b/40wp/40l, lockyard 91b/40wp/42l, windspire 73b/39wp/39l, 8 spawns each.
+- **Chord-support** (floor top within 0.6 of chord point, highest-top sampling): **0 unsupported** at 0.2u and 0.1u on all three (canyon 0/1716 & 0/3369; lockyard 0/1950 & 0/3832; windspire 0/2022 & 0/3992).
+- **Step-walk** (terrain-follow both directions, step-up ≤0.65, drop ≤1.0): **0 fails** at 0.2u and 0.1u (canyon 0/40, lockyard 0/42, windspire 0/39 links).
+- **Strict:** inside-box (literal, on-top = support) **0**; exact-top unsupported **0**; non-finite **0** on all three. Single-nearest-waypoint BFS (3D and XZ) **64/64** on all three.
+- **Capsule clearance (disclosed, builder-measured):** tread-adjacent waypoints sit 0.28–0.42u from the neighbouring higher tread (canyon 14 flags, lockyard 4, windspire 6) — the same centreline pattern as shipped tread nodes; sim capsule resolution may nudge a bot spawned exactly on those treads. Flagged honestly; centreline audits above are clean. No bot-drive claim is made.
 
-- `node --check maps.js` passes. Shipped `validateMaps`: **21/21 ok**, every map 64/64 spawn pairs, fully connected.
-- Strict audits on the 3 new maps: strict inside-box **0**, exact-top unsupported **0** (every spawn/waypoint sits exactly on a box top), non-finite **0**, single-nearest-waypoint spawn BFS **64/64** per map.
-- Chord-support audit (linear chord, validator tolerance 0.6 with 0.25 expansion, sampled every 0.1u): **0 failures** on all three new maps (emberyard 47 links, harborline 44, sequoia 41).
-- Step-walk audit (terrain-following at 0.2u samples, step-up ≤0.65, drop ≤1.0, headroom, exact endpoint floors, both directions): **0 failures** on all three new maps. Calibration with identical methods on shipped maps: linear-chord failures on neonside/duneworks/frosthollow/overpass/tidemark/highfield/canalworks and step-walk directed failures on neonside/overpass, so the new maps are stricter than the shipped floor, not weaker.
+## Whitelist grep (no app/ui/server edit needed)
 
-Validator/geometry finds fixed during the build (no check was weakened): emberyard south ingot extended the union bounds past the perimeter wall; sequoia south waypoint sat in a trunk footprint; harborline bridge step boxes put nodes strictly inside boxes; sequoia east terrace was entered through its wall (added a west-face stair with tread nodes and rerouted links square-on); emberyard P2 cluster and sequoia east cluster were reconnected after chord reroutes.
+`grep canyonworks|lockyard|windspire app.js ui.js server/server.mjs` → **0 hits** (expected). Data-driven paths: `app.js:75 MAPS.find(...)||MAPS[0]`, `app.js:77 LIFT … ||1.2` default, `app.js:254 maps:MAPS.map({id,name})` into createUI, `ui.js` uses `options.maps` when passed (DEFAULT_MAPS is fallback-only), `server.mjs:707` loads `maps.json` dynamically by id. No whitelist needs the new ids; nothing outside maps.js/maps.json was edited.
 
-## Whitelist grep evidence (no app/ui/server edit needed)
+## Test suites (scratch copy with frozen maps + ws installed in scratch only; exact counts, first runs)
 
-- `grep -n "emberyard\|harborline\|sequoia" app.js ui.js server/server.mjs` → **0 hits** (expected; ids are new).
-- Data-driven paths confirmed: `app.js:75 map=MAPS.find(m=>m.id===id)||MAPS[0]`; `app.js:77 LIFT` defaults unknown ids to 1.2; `app.js:254 createUI(...,{maps:MAPS.map(m=>({id:m.id,name:m.name}))})` so lobby chips render from MAPS; `server/server.mjs:707` loads `maps.json` beside the server dynamically by id.
-- No whitelist requiring the new ids was found, so no edit was made to those files (brief rule honoured).
-
-## Unchanged files (byte-identical to staged v1.14.0, verified after test runs)
-
-`server/server.mjs` 112405B `907579b9…c556`; `server/package.json` 945B `a8be7b95…db88f` (version 1.14.0); `server/railgun-test.mjs` 43398B `6ad58680…6ec`; `server/gun-test.mjs` 42461B `4b2581d78a6addd5c2e4eeeddc796c23b19e8a915a5dc936f982704a32ea85d1`; `app.js` 31745B `45df571d…dc7`; `ui.js` 43681B `b2570e7a…08020c`; `sim.js` + `server/sim.js` 42879B `162c277e…213`; `bots.js` + `server/bots.js` 31067B `76d57993…ec1`; `kgl.js` 52227B `3d8697fe815c93986035c239941d66ba34fbc6064dfe3269e9077aba5512c884`; `audio.js` 10711B `cc8c6a41…98f`; `server/infected-test.mjs` 47802B `98b97ac0…45e20`; `server/store-test.mjs` 15835B `24e74cdd…faef8` (asserts 1.14.0); `server/burst-test.mjs` 24445B `e555c09f…9783` (D11 asserts 1.14.0); `index.html` 661B `2bff74c1…c9bb`; plus ctf/hardpoint/progression/tint/weapon/domination/team/auth tests, all hash-verified unchanged. No `node_modules` or `package-lock` in iter (tests ran in `/tmp/klunker-test-v115` scratch with `npm install --omit=dev` there only).
-
-Brief-hash disclosures: gun-test matches the parent-record corrected hash above (the brief's first-printed variant differs; sha256sum on live main governs). `kgl.js` live hash ends `…4812c884` (brief printed `…4812c884` variant `3d8697fe…cac6a`/`…c884` confusion — recomputed live bytes: `3d8697fe815c93986035c239941d66ba34fbc6064dfe3269e9077aba5512c884`, 52227B, used as-is, untouched).
-
-## Test counts (all thirteen suites, frozen bytes, scratch copy)
-
-railgun 39/39, gun 32/32, infected 47/47, burst 38/38, ctf 52/52, hardpoint 43/43, progression 29/29, tint 49/49, weapon 24/24, domination 39/39, teams 37/37 (`server/team-test.mjs` singular), store 32/32, auth 24/24. No flakes or reruns needed; every suite exited 0 at its exact expected count. Frozen `maps.js`/`server/maps.json` hashes were re-verified unchanged after the runs.
+railgun **39/39**, gun **32/32**, infected **47/47**, burst **38/38**, ctf **52/52**, hardpoint **43/43**, progression **29/29**, tint **49/49**, weapon **24/24**, domination **39/39**, teams (team-test.mjs) **37/37**, store **32/32**, auth **24/24**. No flakes, no reruns needed; no test edited. Iter hashes re-verified unchanged after runs (same table above).
 
 ## Disclosed flaws / limits
 
-- No live or browser proof in this slice by design (iter only, no deploy): playability rests on the shipped validator plus the stricter audits above. Parent still owes the usual post-merge live/browser proof per map.
-- Harborline's water lane is a shallow walkable slab (top 0.12) by design — bots/players cross it at ground level; there is no swimming/fall mechanic in the shipped sim for it to violate.
-- Sequoia canopy platforms are floating decks on leg boxes, matching shipped scaffold/perch patterns; headroom under them was included in the step-walk audit (0 failures).
+- Lockyard shares its ground+perimeter geometry with harborline (5 geometry-only boxes above) because both use the same 70x58 bounds; colours differ and full-tuple overlap is 0. All other geometry is original, not cloned.
+- Capsule-clearance flags on tread nodes (above) — centreline-clean but within capsule radius of adjacent treads, as on shipped maps; eyeball in live play.
+- No live/browser proof in this slice (builder-only, per brief): parent proves deployed hits + browser joins at integration. No FPS/superiority claim.
 
-## MUST-MERGE list (parent integration)
+## Parent integration checklist
 
-Copy exactly these frozen bytes (expected post-merge hashes = frozen hashes; no version strings in either file):
-
-1. `server/maps.json` — 162213B, sha256 `db3648f8c6f2d0161a99160ea95d0b738ae4cef7dfc11fdcf09fe2ab89dd2641` (merge first)
-2. `maps.js` — 121975B, sha256 `78b1be8735404b607369b0524c43b3b2a15169b10e6d9e0c5548ec8e5e48cd21`
-3. `README.md` — this handoff (replace repo README at integration)
-
-Parent bump at integration (not done here): VERSION in `server/server.mjs`, `server/package.json`, `server/store-test.mjs` asserts, `server/burst-test.mjs` D11 and `server/railgun-test.mjs` D10 → **1.15.0**.
+1. Copy `server/maps.json` then `maps.js` (frozen hashes above), then this README.
+2. Bump VERSION/package/store-test/burst-D11/railgun-D10 to 1.16.0.
+3. Rerun suites, verify GitHub/Pages/Render convergence, prove tester hits + browser joins on canyonworks/lockyard/windspire.
