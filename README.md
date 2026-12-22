@@ -20,11 +20,11 @@ previous run.
   (5–6 draw calls for a full scene), hemisphere + wrapped sunset lighting,
   ACES tonemap, horizon fog, baked AO, procedural lit windows, pooled
   tracers/particles with zero allocation in the render hot loop, box-rig
-  soldiers with 5 distinct weapons, quality tiers + DPR caps.
+  soldiers with 6 distinct weapons, quality tiers + DPR caps.
 - **Sim** (`sim.js`) — one deterministic controller shared by client
   prediction, the authoritative server and bots: Quake/CPM movement
   (accel + friction + air control, bunny-hop, sprint-crouch slide,
-  slide-jump, crouch-jump) at fixed 1/120 substeps; 5 classes; hitscan
+  slide-jump, crouch-jump) at fixed 1/120 substeps; 6 classes; hitscan
   weapons with falloff/bloom/recoil/ADS/headshot x2; 300 ms lag-comp rewind.
 - **World** — 9 fresh maps (Neonside, DuneWorks, Foundry, Frosthollow,
   Overpass, Canalworks, Breakwater, Skydeck, Redmesa), each validated spawn↔spawn reachable (64/64
@@ -41,13 +41,13 @@ previous run.
   wins then scoring freezes; bots retarget zones).
   Bench: `cd server && npm i && node bench.mjs`.
   Tests: `node auth-test.mjs`, `node team-test.mjs`, `node store-test.mjs`,
-  `node domination-test.mjs`.
+  `node domination-test.mjs`, `node weapon-test.mjs`.
 - **Accounts** — optional `POST /register` + `POST /login` in the lobby
   (salted scrypt hashes only, deterministic HMAC session tokens that
   survive server restarts). Guests still play instantly with no
   account. Signed-in callsigns are protected (a registered name can
   only join with its token) and kills/deaths/matches accrue to a
-  server-side career. Store: `{careers, accounts}` JSON at
+  server-side career. Signed-in players on the winning team also accrue one win when a Domination match reaches 100. Store: `{careers, accounts}` JSON at
   `KLUNKER_DB_PATH` (default `./career.json`), loaded before listen so
   a failed load never overwrites existing state; `/health` reports
   `durable` + `durableLoaded`. Test: `node auth-test.mjs` (24 checks
