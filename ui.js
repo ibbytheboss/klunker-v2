@@ -151,7 +151,7 @@ export function createUI(root, onPlay, options = {}) {
     <div class="kl-sec">Map</div><div class="kl-chips" role="radiogroup" aria-label="Map"></div>
     <div class="kl-sec">Mode</div><div class="kl-seg" role="group" aria-label="Mode">
       <button type="button" class="kl-seg-btn kl-selected" data-mode="ffa" aria-pressed="true">FFA</button>
-      <button type="button" class="kl-seg-btn" data-mode="tdm" aria-pressed="false">TDM</button></div>
+      <button type="button" class="kl-seg-btn" data-mode="teams" aria-pressed="false">TEAMS</button></div>
     <div class="kl-sec">Settings</div><div class="kl-settings">
       <label class="kl-set">Sensitivity <span><output class="kl-sens-val">1.0</output></span><input type="range" class="kl-sens" min="0.1" max="5" step="0.1" value="1.0"></label>
       <label class="kl-set">FOV <span><output class="kl-fov-val">100</output></span><input type="range" class="kl-fov" min="60" max="120" step="1" value="100"></label>
@@ -274,7 +274,7 @@ export function createUI(root, onPlay, options = {}) {
     setTimeout(() => { if (line.parentNode) line.parentNode.removeChild(line); }, 4000);
   }
   function isTDM() {
-    if (teamMode === 'tdm' || teamMode === 'team') return true;
+    if (teamMode === 'tdm' || teamMode === 'team' || teamMode === 'teams') return true;
     if (!lastPlayers) return false;
     const teams = new Set(lastPlayers.map((p) => normTeam(p && p.team)).filter((t) => t != null));
     return teams.size > 1;
